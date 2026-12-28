@@ -14,7 +14,7 @@ take the lift, and wander off to the break room — live, right inside the Contr
 ![OpenClaw](https://img.shields.io/badge/OpenClaw-%E2%89%A5%202026.11.10-e3b341)
 ![Type](https://img.shields.io/badge/plugin-feature%20%2B%20Control%20UI-3d7bfd)
 ![Agent tools](https://img.shields.io/badge/agent%20tools-none-22c55e)
-![Version](https://img.shields.io/badge/version-0.4.2-9b51e0)
+![Version](https://img.shields.io/badge/version-0.4.3-9b51e0)
 
 </div>
 
@@ -78,12 +78,12 @@ the agent named `dev`.
 **+2, +3… — one floor per family**, in config order, each with its own dev pod held by
 `<prefix>dev` (e.g. `make-dev`). A group with more agents than poles spills over to the next floor.
 
-**Character states.** *Au travail* (working) · *en attente* (waiting for sub-agents) · *pas encore
-démarré* (turn queued, not started yet) · *bloquée* (blocked) · *en pause* (paused). Working, waiting,
-not-started and blocked sessions sit at their pole's desks, with a speech bubble and a lit screen.
-Paused ones head to the break room.
+**Character states.** *Attend ta réponse* (raises its hand) · *au travail* (working) · *délégué*
+(waiting for its sub-agents) · *en attente* (turn queued, not started yet) · *bloquée* (blocked) ·
+*en pause* (paused). All but paused sessions sit at their pole's desks, with a speech bubble or a raised
+hand and a lit screen. Paused ones head to the break room.
 
-**Waiting for sub-agents** (*en attente*, ⏳). A session whose turn has ended but that still waits for
+**Waiting for sub-agents** (*délégué*, ⏳). A session whose turn has ended but that still waits for
 the sub-agents it spawned (`sessions_spawn` then `sessions_yield`, `agents_wait` or a completion event)
 stays at its desk with an hourglass, instead of going to the break room. Its details list the
 sub-agents it waits for. It works recursively: a sub-agent waiting for its own sub-agents waits at
@@ -97,6 +97,27 @@ otherwise the break room. How it is detected, strongest signal first:
    active in the last 6 hours, and `yieldWaitReasons` is ignored when the Gateway says no descendant is active.
 
 A running, not-yet-started (queued) or failed turn always wins over waiting.
+
+**Raising a hand** (*attend ta réponse*, ✋). A session with a pending `ask_user` question or a pending
+exec / plugin approval stays at its desk and **raises its hand**, ahead of every other state (during an
+`ask_user` the turn is still running). In the hotel view the character really lifts its right arm above
+its head and waves; in the list view the desk's avatar raises its hand, with an orange outline. The
+tooltip and the session details say what it asks: the beginning of the question, or the kind of approval
+(the program name for exec, the request title for plugins; never the full command). **Répondre dans la
+session** in the details opens the session, where you answer as usual. A sub-agent raising its hand
+keeps its parent *délégué* (⏳). The hand goes down as soon as the request is answered, cancelled or
+expired.
+
+Detection only uses the Gateway's structured pending requests, read with your own permissions, read only:
+`question.list` + `question.requested` / `question.resolved` (needs `operator.questions`), and
+`exec.approval.list` / `plugin.approval.list` + their `requested` / `resolved` events (needs
+`operator.approvals`). Lists and events are reconciled by id (a request answered during a list call is
+not resurrected), lists are re-read every 30 s and on reconnection, and requests disappear at their
+expiry. Two optional hints, **off by default**: the Gateway observer's `waiting-on-user` assessment
+(model-generated) and a text heuristic (the agent's last message ends with `?`).
+
+clawpp does not send notifications. For phone, browser or chat alerts, use OpenClaw's own **Settings →
+Notifications** (Web Push, and *Chat apps* for Telegram, Slack, Discord…).
 Automations show up as little robots.
 
 ## Install
@@ -141,6 +162,10 @@ Gateway.
       polesPerFloor: 6,          // optional, overrides the global value
     },
   ],
+  attention: {
+    observerHint: false,         // also trust the Gateway observer's "waiting-on-user" (model-generated)
+    questionHint: false,         // heuristic: the agent's last message ends with "?" (false positives)
+  },
 }
 ```
 
@@ -156,6 +181,8 @@ openclaw config set plugins.entries.clawpp.config \
 | `polesPerFloor` | `6` | `1`–`6`. The floor plan has 3 islands on each side of the aisle. |
 | `openPlanLabel` | `"Open plan"` | Floor +1. |
 | `families[]` | `[]` | Up to 12. The longest matching prefix wins. |
+| `attention.observerHint` | `false` | Also raise the hand on the Gateway observer's `waiting-on-user` assessment. |
+| `attention.questionHint` | `false` | Also raise the hand when the agent's last message ends with `?`. Loads last messages. |
 
 ## How sessions are placed
 
@@ -186,7 +213,7 @@ openclaw config set plugins.entries.clawpp.config \
 ```sh
 npm install
 npm run lint       # typecheck src/ + test/
-npm test           # node --test (unit tests in test/, run as TypeScript by Node ≥ 23)
+npm test           # node --test (unit + integration tests in test/, run as TypeScript by Node ≥ 23)
 npm run build      # tsc + server bundle + `openclaw plugins build` + config schema check — commit dist/
 npm run validate
 openclaw plugins install --force .
@@ -201,6 +228,8 @@ src/
   config-schema.ts  config JSON schema and normalisation (shared)
   layout.ts         pure layout engine: floors, poles, colours, session → pole
   session-state.ts  pure session states: work / not started yet / blocked / waiting for sub-agents / paused
+  user-wait.ts      pure: pending questions/approvals store (race-safe, expiry), safe summaries, optional hints
+  pending-watch.ts  browser: Gateway lists + events → which sessions raise their hand
   control-ui.ts     page: list view, details, sidebar entry, selected icon
   hotel.ts          isometric hotel view: floors, lift, pathfinding, furniture
 scripts/logo.py     pixel-art logo generator → assets/logo.svg
@@ -216,6 +245,9 @@ docs/               README images
 - **Browser side.** The page reads agents and sessions through the Control UI host
   (`host.agents`, `host.sessions.observe`). It can open a session beside the page
   (`host.dock.openSession`) or navigate to it.
+- **Pending requests.** The browser side also reads `question.list`, `exec.approval.list` and
+  `plugin.approval.list` (and their events) with the signed-in operator's own scopes, read only:
+  clawpp never answers, approves or resolves anything.
 - **Icons.** The logo (`assets/icon.png`, generated by `scripts/logo.py`) is the plugin's identity
   icon in OpenClaw's plugin list, settings and install cards. The sidebar keeps a building, because
   sidebar icons are drawn as single-colour masks:

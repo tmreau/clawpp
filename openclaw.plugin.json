@@ -2,7 +2,7 @@
   "id": "clawpp",
   "name": "Open plan",
   "description": "Vue « open plan » en temps réel des agents et de leurs sessions, avec les liens d'invocation entre sessions.",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
@@ -79,6 +79,23 @@
             }
           }
         }
+      },
+      "attention": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Agents qui attendent une réponse de l'utilisateur (question ask_user, approbation exec ou plugin) : ils lèvent la main. Indices supplémentaires, désactivés par défaut.",
+        "properties": {
+          "observerHint": {
+            "type": "boolean",
+            "default": false,
+            "description": "Compter aussi l'avis de l'observateur de la Gateway (« waiting-on-user », évalué par un modèle). Désactivé par défaut."
+          },
+          "questionHint": {
+            "type": "boolean",
+            "default": false,
+            "description": "Heuristique : compter une session dont le dernier message de l'agent finit par « ? ». Faux positifs probables. Désactivé par défaut."
+          }
+        }
       }
     }
   },
@@ -87,9 +104,9 @@
   },
   "controlUi": {
     "navigationIcon": "assets/navigation-icon.svg",
-    "entry": "dist/control-ui/a8a5434e9c228d31246425d4f4ff584a25534107af056cbb2c77ca58c5e2ddd8/index.js",
+    "entry": "dist/control-ui/f60d7f13ae4ad36a9534da595d4f60afc995b951e2bbde98c9d197a96b30aea5/index.js",
     "styles": [
-      "dist/control-ui/a8a5434e9c228d31246425d4f4ff584a25534107af056cbb2c77ca58c5e2ddd8/index.css"
+      "dist/control-ui/f60d7f13ae4ad36a9534da595d4f60afc995b951e2bbde98c9d197a96b30aea5/index.css"
     ]
   },
   "contracts": {

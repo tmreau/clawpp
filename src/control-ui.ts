@@ -11,7 +11,9 @@ import { mountHotel } from "./hotel.js";
 import { computeLayout, floorName, type Layout } from "./layout.js";
 import { DEFAULT_CONFIG, normalizeConfig, type OpenPlanConfig } from "./config-schema.js";
 import type { contract } from "./index.js";
-import { applyWaiting, baseState, waitSignals, type St, type WaitSignals } from "./session-state.js";
+import { applyWaiting, baseState, waitSignals, withUserWait, type St, type WaitSignals } from "./session-state.js";
+import { observerHint, questionHint, type Pending } from "./user-wait.js";
+import { createPendingWatch } from "./pending-watch.js";
 
 const PLUGIN_ID = "clawpp";
 const PAGE_ID = "open-plan";
@@ -50,19 +52,31 @@ type Desk = {
   sig: WaitSignals;
   /** État « await » : enfants encore en cours qui retiennent la session à son pôle. */
   waitingOn: string[];
+  /** État de base, avant l'attente de l'utilisateur et des sous-agents. */
+  base: St;
+  /** Indices optionnels d'attente de l'utilisateur (activés par la config « attention »). */
+  hintObserver: boolean;
+  hintQuestion: boolean;
+  /** État « user » : demandes en attente de réponse (questions, approbations) ; vide pour un simple indice. */
+  asks: readonly Pending[];
 };
 type AgentInfo = { id: string; name: string; emoji: string };
 /** fa/ta : agents (libellés) ; fr/tr : pôles affichés (ancrage des flèches). */
 type Edge = { id: string; from: string; to: string; fa: string; ta: string; fr: string; tr: string; on: boolean; isNew: boolean };
 
-const LBL: Record<St, string> = { work: "au travail", wait: "pas encore démarré", block: "bloquée", await: "en attente", idle: "en pause" };
-const ORD: Record<St, number> = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
+const LBL: Record<St, string> = { work: "au travail", wait: "en attente", block: "bloquée", await: "délégué", user: "attend ta réponse", idle: "en pause" };
+const ORD: Record<St, number> = { user: 0, work: 1, await: 2, wait: 3, block: 4, idle: 5 };
 /** Tâches actives : la session reste à son pôle et ses liens d'invocation restent « en direct ». */
-const ACTIVE: ReadonlySet<St> = new Set<St>(["work", "wait", "await"]);
+const ACTIVE: ReadonlySet<St> = new Set<St>(["work", "wait", "await", "user"]);
+const ASK_KIND: Record<Pending["kind"], string> = { question: "question", exec: "approbation", plugin: "approbation" };
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
-/** Libellé détaillé : « en attente · 2 sous-agents ». */
-const stateLabel = (s: { s: St; waitingOn: readonly string[] }) =>
-  LBL[s.s] + (s.s === "await" && s.waitingOn.length ? ` · ${plural(s.waitingOn.length, "sous-agent")}` : "");
+/** Ce que demande une session qui lève la main : début de la question, ou type d'approbation (jamais de commande complète). */
+const askLine = (a: Pending) => (a.kind === "question" ? `Question : ${a.title}` : a.title);
+/** Libellé détaillé : « délégué · 2 sous-agents ». */
+const stateLabel = (s: { s: St; waitingOn: readonly string[]; asks?: readonly Pending[] }) =>
+  LBL[s.s]
+  + (s.s === "await" && s.waitingOn.length ? ` · ${plural(s.waitingOn.length, "sous-agent")}` : "")
+  + (s.s === "user" ? (s.asks?.length ? ` · ${s.asks.length > 1 ? plural(s.asks.length, "demande") : ASK_KIND[s.asks[0]!.kind]}` : " · indice") : "");
 const RL: Record<Role, string> = { main: "session", sub: "sous-agent", cron: "automation" };
 
 const SPR: Record<"p" | "r", string[]> = {
@@ -93,8 +107,22 @@ function sv(tag: string, attrs: Record<string, string> = {}): SVGElement {
   return e;
 }
 
-function sprite(kind: "p" | "r", seed: string, small: boolean): SVGElement {
-  const svg = sv("svg", { viewBox: "0 0 12 12", class: "mos-ch", "shape-rendering": "crispEdges", "aria-hidden": "true" });
+/**
+ * Main levée (état « user ») : la main gauche (côté libre de la carte, l'écran est à droite) quitte le flanc
+ * et monte au-dessus de l'épaule : bras le long de la tête, main de 2 × 2 en haut à gauche.
+ * Même gabarit 12 × 12 pour la personne et le robot.
+ */
+function raiseHand(rows: readonly string[], kind: "p" | "r"): string[] {
+  const skin = kind === "r" ? "G" : "S", sleeve = kind === "r" ? "G" : "B";
+  const g = rows.map((r) => r.split(""));
+  g[8]![1] = ".";                                    // la main ne pend plus le long du corps
+  for (let y = 2; y <= 7; y++) g[y]![0] = sleeve;     // bras levé, le long de la tête
+  for (const [y, x] of [[0, 0], [0, 1], [1, 0], [1, 1]] as const) g[y]![x] = skin; // main ouverte
+  return g.map((r) => r.join(""));
+}
+
+function sprite(kind: "p" | "r", seed: string, small: boolean, raised = false): SVGElement {
+  const svg = sv("svg", { viewBox: "0 0 12 12", class: "mos-ch" + (raised ? " mos-raised" : ""), "shape-rendering": "crispEdges", "aria-hidden": "true" });
   if (small) {
     svg.style.width = "24px"; svg.style.height = "28px"; svg.style.left = "9px"; svg.style.top = "9px";
   }
@@ -102,7 +130,7 @@ function sprite(kind: "p" | "r", seed: string, small: boolean): SVGElement {
   const pal: Record<string, string> = kind === "r"
     ? { G: "#9aa7b5", V: "#38e0ff", A: "#ff6b6b" }
     : { H: HAIRS[h % HAIRS.length]!, S: "#f1c9a5", E: "#2b2b2b", B: SHIRTS[(h >> 3) % SHIRTS.length]!, L: "#3a4352" };
-  SPR[kind].forEach((row, y) => {
+  (raised ? raiseHand(SPR[kind], kind) : SPR[kind]).forEach((row, y) => {
     let x = 0;
     while (x < row.length) {
       const c = row[x]!;
@@ -137,8 +165,9 @@ function norm(row: ControlUiSession): Desk {
   const actor = (row.owner?.actor ?? {}) as { label?: string; type?: string };
   const role: Role = k.includes(":cron:") || row.createdVia === "cron" ? "cron" : (k.includes(":subagent:") || (row.spawnDepth ?? 0) > 0) ? "sub" : "main";
   const st = row.status ?? null;
-  // L'attente de sous-agents (« await ») est résolue ensuite sur l'ensemble des sessions (applyWaiting).
+  // L'attente de l'utilisateur et des sous-agents (« user », « await ») est résolue ensuite sur l'ensemble des sessions.
   const s: St = baseState(x);
+  const now = Date.now();
   const rest = k.split(":").slice(2);
   const fallbackTitle = rest.join(":") === "main" ? "Session principale" : rest[0] ?? k;
   return {
@@ -159,6 +188,10 @@ function norm(row: ControlUiSession): Desk {
     cwd: str(x.spawnedCwd) ?? str(x.execCwd) ?? str(x.workspaceDir) ?? null,
     sig: waitSignals(x),
     waitingOn: [],
+    base: s,
+    hintObserver: observerHint(x, now),
+    hintQuestion: role !== "cron" && questionHint(x, now),
+    asks: [],
   };
 }
 
@@ -212,6 +245,8 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   };
   let seen: Set<string> | null = null;
   let disposed = false;
+  // Questions et approbations en attente : font lever la main aux agents concernés.
+  const watch = createPendingWatch(host, signal);
   const fresh = new Map<string, number>();
   const flash: { text: string; until: number }[] = [];
 
@@ -298,7 +333,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   const group = (title: string, ...items: HTMLElement[]) => { const g = el("div", "mos-legend-g"); g.append(el("b", null, title), ...items); return g; };
   legendBox.append(legendBody, legendSum);
   legendBody.append(
-    group("États", dot("var(--ok)", "au travail"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "pas encore démarré"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")),
+    group("États", dot("var(--ok)", "au travail"), dot("#ff7a00", "lève la main ✋ : attend ta réponse"), dot("var(--info, #5b8def)", "délégué (attend ses sous-agents) ⏳"), dot("var(--warn)", "en attente"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")),
     group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")),
     group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")),
   );
@@ -414,7 +449,11 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     try {
       const next = normalizeConfig(await client.invoke("layout", {}));
       if (signal.aborted || JSON.stringify(next) === JSON.stringify(cfg)) return;
+      const relist = next.attention.questionHint !== cfg.attention.questionHint;
       cfg = next;
+      // L'heuristique « ? » a besoin du dernier message de l'agent : on rouvre l'observateur avec ou sans.
+      if (relist) openSub();
+      if (lastRows) ingest(lastRows);
       render();
     } catch { /* backend indisponible : on garde la dernière configuration connue */ }
   };
@@ -423,8 +462,22 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   signal.addEventListener("abort", () => clearInterval(cfgTimer), { once: true });
   syncAgents();
 
-  const ingest = (rows: readonly ControlUiSession[]) => {
+  let lastRows: readonly ControlUiSession[] | null = null;
+  function ingest(rows: readonly ControlUiSession[]) {
+    lastRows = rows;
     state.sessions = rows.filter((r) => !r.archived && !r.isDock).map(norm);
+    // Indices optionnels d'attente de l'utilisateur (désactivés par défaut), sur des sessions sans tour en cours.
+    const at = cfg.attention;
+    const hints = new Set<string>();
+    for (const d of state.sessions) {
+      if (d.base === "idle" && ((at.observerHint && d.hintObserver) || (at.questionHint && d.hintQuestion))) hints.add(d.key);
+    }
+    // Demandes en attente de réponse (questions ask_user, approbations) : état « user » (main levée), prioritaire.
+    const asks = watch.snapshot().bySession;
+    for (const d of state.sessions) {
+      d.asks = asks.get(d.key) ?? [];
+      d.s = withUserWait(d.base, d.asks.length > 0 || hints.has(d.key));
+    }
     // Sessions qui attendent leurs sous-agents : restent à leur pôle (état « await »), en cascade.
     applyWaiting(state.sessions, Date.now());
     // Les sessions lancées par une session dev sont aussi dev (sous-agents d'un make-feature, etc.).
@@ -448,16 +501,24 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     seen = ks;
   };
 
-  let sub: ControlUiSessionListSubscription | null = host.sessions.observe(
-    { limit: SESSION_LIMIT, archived: false, includeDerivedTitles: true },
-    (snap) => {
-      if (signal.aborted) return;
-      state.loading = snap.loading;
-      state.err = snap.error;
-      if (snap.result) { ingest(snap.result.sessions); state.loaded = true; }
-      render();
-    },
-  );
+  let sub: ControlUiSessionListSubscription | null = null;
+  function openSub() {
+    sub?.dispose();
+    sub = host.sessions.observe(
+      { limit: SESSION_LIMIT, archived: false, includeDerivedTitles: true, ...(cfg.attention.questionHint ? { includeLastMessage: true } : {}) },
+      (snap) => {
+        if (signal.aborted) return;
+        state.loading = snap.loading;
+        state.err = snap.error;
+        if (snap.result) { ingest(snap.result.sessions); state.loaded = true; }
+        render();
+      },
+    );
+  }
+  openSub();
+  // Demandes en attente qui changent (question posée, répondue, approbation…) : on recalcule les états.
+  // Reporté d'une tâche : ingest() publie lui-même les indices au guetteur, sans réentrance.
+  const offWatch = watch.subscribe(() => { if (signal.aborted) return; if (lastRows) ingest(lastRows); render(); });
 
   let refreshing = false;
   async function refreshAll() {
@@ -562,6 +623,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   }
 
   function select(k: string) { state.sel = k; render(); }
+
 
   function render() {
     if (signal.aborted) return;
@@ -674,9 +736,10 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
         d.title = `${s.title}\n${stateLabel(s)} · ${RL[s.role]}${s.owner ? " · " + s.owner : ""}${s.by ? "\nInvoquée par " + shortK(s.by) : ""}`
           + (s.s === "work" && s.head ? `\nÉtape : ${s.head}` : "")
           + (s.s === "await" ? `\nAttend ${s.waitingOn.length ? s.waitingOn.slice(0, 4).map(shortK).join(", ") + (s.waitingOn.length > 4 ? "…" : "") : "ses sous-agents"}` : "")
+          + (s.s === "user" ? (s.asks.length ? s.asks.slice(0, 3).map((a) => `\n✋ ${askLine(a)}`).join("") + (s.asks.length > 3 ? `\n+${s.asks.length - 3} autres` : "") : "\n✋ indice (non confirmé par la Gateway)") : "")
           + `\nMis à jour ${ago(s.upd)}`;
         const sc = el("div", "mos-scene");
-        sc.append(sprite(s.role === "cron" ? "r" : "p", s.role === "main" ? (s.owner ?? s.key) : s.key, s.role === "sub"));
+        sc.append(sprite(s.role === "cron" ? "r" : "p", s.role === "main" ? (s.owner ?? s.key) : s.key, s.role === "sub", s.s === "user"));
         sc.append(el("div", "mos-mon"), el("div", "mos-tbl"));
         if (s.s === "idle") sc.append(el("span", "mos-cup", "☕"));
         if (s.s === "await") sc.append(el("span", "mos-hg", "⏳"));
@@ -838,6 +901,23 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     for (const [k, v] of rows) dl.append(el("dt", null, k), el("dd", null, v));
     aside.append(dl);
     if (s.head) aside.append(el("div", "mos-hlbox", s.head));
+    if (s.s === "user") {
+      // Demandes en attente : résumé sûr (en-tête de question, titre d'approbation), jamais les réponses.
+      const box = el("div", "mos-askbox");
+      box.append(el("b", null, "✋ Lève la main : attend ta réponse"));
+      if (!s.asks.length) box.append(el("div", null, "Indice optionnel (observateur ou « ? »), non confirmé par la Gateway."));
+      for (const a of s.asks.slice(0, 5)) box.append(el("div", null, `${askLine(a)} · ${ago(a.createdAtMs)}`));
+      if (s.asks.length > 5) box.append(el("div", null, `+${s.asks.length - 5} autres`));
+      // Répondre se fait dans la session (carte de question ou d'approbation de l'hôte) : clawpp ne répond jamais lui-même.
+      const answer = el("button", "mos-primary", "Répondre dans la session");
+      answer.type = "button";
+      answer.addEventListener("click", () => {
+        try { host.sessions.open({ sessionKey: s.key, agentId: s.agentId }); }
+        catch (e) { answer.textContent = "Ouverture impossible"; answer.title = e instanceof Error ? e.message : String(e); }
+      });
+      box.append(answer);
+      aside.append(box);
+    }
 
     const kids = state.sessions.filter((x) => x.by === s.key);
     if (s.by || kids.length || s.s === "await") {
@@ -910,7 +990,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
       window.removeEventListener("resize", reflow);
       reduceMq?.removeEventListener?.("change", onMotion);
       ro?.disconnect();
-      offChanged(); offHost();
+      offChanged(); offHost(); offWatch();
       sub?.dispose(); sub = null;
       hotel.dispose();
       root.remove();

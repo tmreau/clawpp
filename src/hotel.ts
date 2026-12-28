@@ -5,8 +5,8 @@
 
 import { DEV_COLOR, floorName, type Layout, type PoleInfo } from "./layout.js";
 
-/** « await » : attend ses sous-agents — reste à son bureau, comme toute session active (voir session-state.ts). */
-export type HotelState = "work" | "wait" | "block" | "await" | "idle";
+/** « user » : attend une réponse de l'utilisateur ; « await » : attend ses sous-agents — reste à son bureau, comme toute session active (voir session-state.ts). */
+export type HotelState = "work" | "wait" | "block" | "await" | "user" | "idle";
 export type HotelSession = {
   key: string;
   agentId: string;
@@ -20,6 +20,8 @@ export type HotelSession = {
   cwd?: string | null;
   /** État « await » : clés des sous-agents encore en cours. */
   waitingOn?: readonly string[];
+  /** État « user » (main levée) : demandes en attente, résumé sûr (début de question, type d'approbation). */
+  asks?: readonly { kind: "question" | "exec" | "plugin"; title: string }[];
 };
 export type HotelAgent = { id: string; name: string; emoji: string };
 export type HotelUpdate = {
@@ -68,11 +70,16 @@ const FLOOR_KEY = "clawpp:hotel-floor";
 const HAIRS = ["#3b2a20", "#1d1d1d", "#a0622d", "#e0b866", "#6d4c41", "#b8b8b8", "#c0392b", "#2d5bd1"];
 const PANTS = ["#33415c", "#2c3e50", "#4a3b2a", "#5b6170", "#1f2933"];
 const SKINS = ["#f6d2b5", "#ecb78f", "#cf9466", "#9a6141", "#6e4430"];
-const STATE_COLOR: Record<HotelState, string> = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", idle: "#8a96a3" };
-const STATE_LABEL: Record<HotelState, string> = { work: "au travail", wait: "pas encore démarré", block: "bloquée", await: "en attente", idle: "en pause" };
-const BUBBLE: Record<HotelState, string> = { work: "…", wait: "?", block: "!", await: "⏳", idle: "zZ" };
+const STATE_COLOR: Record<HotelState, string> = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", user: "#ff7a00", idle: "#8a96a3" };
+const STATE_LABEL: Record<HotelState, string> = { work: "au travail", wait: "en attente", block: "bloquée", await: "délégué", user: "attend ta réponse", idle: "en pause" };
+const BUBBLE: Record<HotelState, string> = { work: "…", wait: "?", block: "!", await: "⏳", user: "", idle: "zZ" };
 /** Infobulle : sous-agents attendus par une session « await ». */
 const waitNote = (s: HotelSession) => {
+  if (s.s === "user") {
+    const a = s.asks ?? [];
+    if (!a.length) return "\n✋ Lève la main (indice non confirmé par la Gateway)";
+    return a.slice(0, 3).map((x) => `\n✋ ${x.kind === "question" ? "Question : " : ""}${x.title}`).join("") + (a.length > 3 ? `\n+${a.length - 3} autres` : "") + "\nClic : détail, puis « Répondre dans la session »";
+  }
   if (s.s !== "await") return "";
   const w = s.waitingOn ?? [];
   if (!w.length) return "\nAttend ses sous-agents";
@@ -340,14 +347,14 @@ const ROBOT_B = ["......A......", "....GGGGG....", "...GGGGGGG...", "..GGGGGGGGG
 const NECK = ".....SSS.....";
 const TORSO_F = ["...BBCTCBB...", "..BBBBTBBBB..", ".ABBBBTBBBBA.", ".ABBBBTBBBBA.", ".ABBBBBBBBBA.", ".ABBBBBBBBBA.", ".hBBBBBBBBBh."];
 const TORSO_B = ["...BBBBBBB...", "..BBBBBBBBB..", ".ABBBBBBBBBA.", ".ABBBBBBBBBA.", ".ABBBBBBBBBA.", ".ABBBBBBBBBA.", ".hBBBBBBBBBh."];
-const LEGS: Record<"stand" | "w1" | "w2" | "sit", string[]> = {
+export const LEGS: Record<"stand" | "w1" | "w2" | "sit", string[]> = {
   stand: ["..PPPPPPPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..KKKK.KKKK.."],
   w1: ["..PPPPPPPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..KKKK.PPPP..", ".......KKKK.."],
   w2: ["..PPPPPPPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.KKKK..", "..KKKK......."],
   sit: ["..PPPPPPPPP..", "..PPPPPPPPP..", "..KKKK.KKKK.."],
 };
 
-function avatarRows(look: Look, view: "f" | "b", pose: keyof typeof LEGS): string[] {
+export function avatarRows(look: Look, view: "f" | "b", pose: keyof typeof LEGS): string[] {
   let head: string[];
   if (look.robot) head = view === "f" ? ROBOT_F : ROBOT_B;
   else if (view === "b") head = look.hairStyle === 3 ? ["....YYYYY....", "...YYYYYYY...", "..YYYYYYYYY..", ...BACK_HEAD.slice(3)] : BACK_HEAD;
@@ -363,6 +370,27 @@ function avatarRows(look: Look, view: "f" | "b", pose: keyof typeof LEGS): strin
     });
   }
   return [...head, NECK, ...(view === "f" ? TORSO_F : TORSO_B), ...LEGS[pose]];
+}
+
+/**
+ * Main levée (état « user ») : le bras droit quitte le flanc, remonte le long de la tête (2 px de large) et la
+ * main ouverte dépasse au-dessus de la tête (3 lignes ajoutées en haut ; le sprite est ancré par le bas).
+ * Deux images (frame 0 / 1) : la main penche d'un pixel, pour un signe de la main animé en CSS.
+ * Gabarit : tête (n lignes), cou, torse (7 lignes, bras en colonnes 1 et 11), jambes ; largeur 13.
+ */
+export const RAISE_EXTRA_ROWS = 3;
+export function raiseArm(rows: readonly string[], legs: number, frame: 0 | 1): string[] {
+  const g = [...Array.from({ length: RAISE_EXTRA_ROWS }, () => "............."), ...rows].map((r) => r.padEnd(13, ".").split(""));
+  const torso = g.length - legs - 7;                          // première ligne du torse
+  for (let y = torso + 2; y < torso + 7; y++) g[y]![11] = ".";  // plus de bras pendant à droite
+  g[torso]![11] = "A"; g[torso + 1]![11] = "A";                // épaule
+  for (let y = 4; y < torso; y++) { g[y]![11] = "A"; g[y]![12] = "A"; } // bras levé, le long de la tête et du cou
+  // Main ouverte au-dessus de la tête (paume + pouce), qui penche d'un pixel d'une image à l'autre.
+  const hand: [number, number][] = frame === 0
+    ? [[0, 11], [0, 12], [1, 11], [1, 12], [2, 11], [2, 12], [3, 11], [3, 12], [2, 10]]
+    : [[0, 12], [1, 11], [1, 12], [2, 11], [2, 12], [3, 11], [3, 12], [1, 10]];
+  for (const [y, x] of hand) g[y]![x] = "h";
+  return g.map((r) => r.join(""));
 }
 
 function drawAvatar(rows: string[], pal: Record<string, string>, flip: boolean): SVGGElement {
@@ -994,7 +1022,9 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     const pose = sp?.pose === "sit" ? "sit" : walking ? (Math.floor(ch.stepT * 7) % 2 ? "w1" : "w2") : "stand";
     const { view, flip } = viewOf(ch.dir);
     const L = ch.look;
-    const key = `${view}${flip ? 1 : 0}${pose}${L.shirt}${L.robot}${L.dev}${L.suit}`;
+    // Main levée seulement au bureau (assis) : en chemin, le personnage marche normalement.
+    const raised = ch.data.s === "user" && !!sp && sp.act === "desk";
+    const key = `${view}${flip ? 1 : 0}${pose}${L.shirt}${L.robot}${L.dev}${L.suit}${raised ? "R" : ""}`;
     if (key !== ch.spriteKey) {
       ch.spriteKey = key;
       const pal: Record<string, string> = L.robot
@@ -1004,14 +1034,20 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
           B: L.shirt, A: shade(L.shirt, 0.86), C: L.suit ? "#ffffff" : shade(L.shirt, 0.86), T: L.suit ? "#e3b341" : L.shirt,
           P: L.pants, K: "#2a2420",
         };
-      ch.body.replaceChildren(drawAvatar(avatarRows(L, view, pose), pal, flip));
+      const rows = avatarRows(L, view, pose);
+      if (raised) {
+        // Deux images superposées, alternées en CSS (signe de la main) ; une seule si l'animation est réduite.
+        const a = drawAvatar(raiseArm(rows, LEGS[pose].length, 0), pal, flip), b = drawAvatar(raiseArm(rows, LEGS[pose].length, 1), pal, flip);
+        a.classList.add("mos-h-fa"); b.classList.add("mos-h-fb");
+        ch.body.replaceChildren(a, b);
+      } else ch.body.replaceChildren(drawAvatar(rows, pal, flip));
     }
     const lift = sp ? sp.lift : 0;
     ch.body.setAttribute("transform", `translate(0,${-lift})`);
     const rows = pose === "sit" ? 22 : 25;
     const top = -(rows + 1) * PX - lift - 5;
     // Bulle : note d'arrivée, état au bureau, rien en détente (l'activité suffit).
-    const label = ch.note ?? (sp?.act === "desk" ? BUBBLE[ch.data.s] : null);
+    const label = ch.note ?? (sp?.act === "desk" ? BUBBLE[ch.data.s] || null : null);
     const bk = `${label}|${ch.data.s}|${top}`;
     if (ch.bubble.dataset.k !== bk) {
       ch.bubble.dataset.k = bk;
@@ -1030,6 +1066,7 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     }
     ch.g.classList.toggle("mos-h-work", !!sp && sp.act === "desk" && ch.data.s === "work");
     ch.g.classList.toggle("mos-h-await", !!sp && sp.act === "desk" && ch.data.s === "await");
+    ch.g.classList.toggle("mos-h-user", !!sp && sp.act === "desk" && ch.data.s === "user");
     ch.g.classList.toggle("mos-h-play", !!sp && (sp.act === "pingpong" || sp.act === "babyfoot"));
     ch.g.classList.toggle("mos-h-sel", selected === ch.key);
     const where = sp ? (sp.act === "desk" ? "au bureau" : "en détente") : ch.mode === "leave" ? "sort" : "se déplace";
@@ -1136,7 +1173,7 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     instantNext = false;
     selected = u.selected;
     layout = u.layout;
-    const rank: Record<HotelState, number> = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
+    const rank: Record<HotelState, number> = { user: 0, work: 1, await: 2, wait: 3, block: 4, idle: 5 };
     const want = new Map(u.sessions.map((s) => [s.key, s]));
 
     // 1. Sorties : sessions masquées (filtre, archivage) ou sans pôle.

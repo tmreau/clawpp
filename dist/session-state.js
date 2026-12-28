@@ -1,13 +1,22 @@
 // États des sessions (pur, sans DOM ni import) : partagé par la page et par les tests (test/*.test.ts).
 //
 // - work  : un tour tourne (hasActiveRun / status running) ;
-// - wait  : tour pas encore démarré (status queued / pending / waiting) ;
+// - wait  : « en attente » — tour pas encore lancé (status queued / pending / waiting) ;
 // - block : dernier tour en échec, tué, expiré ou interrompu ;
-// - await : aucun tour ne tourne, mais la session attend ses sous-agents (sessions_spawn puis
+// - await : « délégué » — aucun tour ne tourne, mais la session attend ses sous-agents (sessions_spawn puis
 //           sessions_yield / agents_wait / événement de complétion) : elle reste à son pôle ;
+// - user  : la session attend une réponse de l'utilisateur (question ask_user, approbation en attente…,
+//           voir user-wait.ts) : reste à son pôle, prioritaire sur tous les autres états ;
 // - idle  : rien en cours, la session part en détente.
 //
-// Seule une session « idle » peut passer en « await » : un tour qui tourne, pas encore démarré ou en échec garde son état.
+// Seule une session « idle » peut passer en « await » : un tour qui tourne, en attente de lancement ou en échec garde son état.
+/**
+ * État final avec l'attente de l'utilisateur : une question ou une approbation en attente l'emporte sur tout
+ * (pendant un ask_user ou une approbation, le tour tourne encore : sans ça, la session paraîtrait « au travail »).
+ */
+export function withUserWait(s, waitingUser) {
+    return waitingUser ? "user" : s;
+}
 /**
  * Au-delà de ce délai sans activité, un indice « faible » d'attente (yieldWaitReasons ou pause sans
  * confirmation de la Gateway) n'est plus cru : la session repart en détente. Garde-fou d'affichage
@@ -29,7 +38,7 @@ export function baseState(row) {
 /**
  * Run réellement en cours, avec la sémantique de la Control UI : un statut terminal l'emporte,
  * puis hasActiveRun s'il est connu, puis le statut. Un statut « running » resté collé alors que
- * hasActiveRun vaut false ne compte pas : il ne doit pas retenir le parent en attente.
+ * hasActiveRun vaut false ne compte pas : il ne doit pas retenir le parent en « délégué ».
  */
 export function isLiveRun(row) {
     const st = row.status;
@@ -52,7 +61,7 @@ export function waitSignals(row) {
 }
 /**
  * Passe en « await » les sessions inactives qui attendent au moins un sous-agent, y compris en
- * cascade (un enfant qui attend lui-même ses enfants est en attente, et son parent aussi).
+ * cascade (un enfant qui attend lui-même ses enfants est « délégué », et son parent aussi).
  *
  * Indices, du plus fort au plus faible :
  * 1. hasActiveSubagentRun === true (Gateway, calculé sur tous les descendants) → attente ;
@@ -80,7 +89,8 @@ export function applyWaiting(nodes, now) {
         for (const c of n.sig.childKeys)
             link(n.key, c);
     }
-    const holding = (c) => c.sig.live || c.s === "await";
+    // Un enfant qui attend l'utilisateur retient aussi son parent : la tâche déléguée n'est pas finie.
+    const holding = (c) => c.sig.live || c.s === "await" || c.s === "user";
     const activeKids = (n) => [...(kids.get(n.key) ?? [])].map((k) => byKey.get(k)).filter(holding).map((c) => c.key);
     // Point fixe : idle → await est monotone, donc la boucle termine même avec des liens cycliques.
     for (let changed = true; changed;) {

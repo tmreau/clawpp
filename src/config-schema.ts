@@ -28,7 +28,18 @@ export type OpenPlanConfig = {
   openPlanLabel: string;
   /** Familles d'agents, une par étage (ou plus si elle déborde), dans l'ordre des étages. */
   families: FamilyConfig[];
+  /** Sessions qui attendent une réponse de l'utilisateur (elles lèvent la main) : indices optionnels. */
+  attention: AttentionConfig;
 };
+
+export type AttentionConfig = {
+  /** Indice : l'observateur de la Gateway (évaluation par un modèle) classe la session « waiting-on-user ». */
+  observerHint: boolean;
+  /** Heuristique : le dernier message de l'agent finit par « ? ». Faux positifs probables. */
+  questionHint: boolean;
+};
+
+export const DEFAULT_ATTENTION: AttentionConfig = { observerHint: false, questionHint: false };
 
 const poles = {
   type: "integer",
@@ -82,10 +93,29 @@ export const CONFIG_JSON_SCHEMA = {
         },
       },
     },
+    attention: {
+      type: "object",
+      additionalProperties: false,
+      description: "Agents qui attendent une réponse de l'utilisateur (question ask_user, approbation exec ou plugin) : ils lèvent la main. Indices supplémentaires, désactivés par défaut.",
+      properties: {
+        observerHint: { type: "boolean", default: false, description: "Compter aussi l'avis de l'observateur de la Gateway (« waiting-on-user », évalué par un modèle). Désactivé par défaut." },
+        questionHint: { type: "boolean", default: false, description: "Heuristique : compter une session dont le dernier message de l'agent finit par « ? ». Faux positifs probables. Désactivé par défaut." },
+      },
+    },
   },
 } as const;
 
-export const DEFAULT_CONFIG: OpenPlanConfig = { title: "", polesPerFloor: MAX_POLES_PER_FLOOR, openPlanLabel: "Open plan", families: [] };
+export const DEFAULT_CONFIG: OpenPlanConfig = { title: "", polesPerFloor: MAX_POLES_PER_FLOOR, openPlanLabel: "Open plan", families: [], attention: DEFAULT_ATTENTION };
+
+const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
+
+export function normalizeAttention(raw: unknown): AttentionConfig {
+  const a = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
+  return {
+    observerHint: bool(a.observerHint, DEFAULT_ATTENTION.observerHint),
+    questionHint: bool(a.questionHint, DEFAULT_ATTENTION.questionHint),
+  };
+}
 
 const int = (v: unknown, d: number) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_POLES_PER_FLOOR ? v : d);
 const text = (v: unknown, d: string, max = 40) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : d);
@@ -112,5 +142,5 @@ export function normalizeConfig(raw: unknown): OpenPlanConfig {
       polesPerFloor: int(o.polesPerFloor, polesPerFloor),
     });
   }
-  return { title: typeof r.title === "string" ? r.title.trim().slice(0, 60) : "", polesPerFloor, openPlanLabel: text(r.openPlanLabel, DEFAULT_CONFIG.openPlanLabel), families };
+  return { title: typeof r.title === "string" ? r.title.trim().slice(0, 60) : "", polesPerFloor, openPlanLabel: text(r.openPlanLabel, DEFAULT_CONFIG.openPlanLabel), families, attention: normalizeAttention(r.attention) };
 }

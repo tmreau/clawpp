@@ -46,6 +46,20 @@
 @keyframes mos-hg{0%,40%{transform:rotate(0)}50%,90%{transform:rotate(180deg)}100%{transform:rotate(360deg)}}
 .mos-page .mos-h-ch.mos-h-await .mos-h-bub{animation:mos-h-bob 2.4s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.mos-page .mos-hg{animation:none}}
+.mos-page .mos-st-user{box-shadow:0 0 0 2px #ff7a00 inset}
+.mos-page .mos-st-user .mos-mon{background:color-mix(in srgb,#ff7a00 55%,var(--surface,var(--card)));box-shadow:0 0 8px #ff7a00}
+.mos-page .mos-st-user .mos-tag{color:#ff7a00;border-color:#ff7a00;font-weight:700}
+/* Main levée (état « user ») — hôtel : deux images du sprite alternées (signe de la main) ; liste : avatar main levée qui sautille. */
+.mos-page .mos-h-ch .mos-h-fb{opacity:0}
+.mos-page .mos-h-ch.mos-h-user .mos-h-fa{animation:mos-wave-a .9s steps(1) infinite}
+.mos-page .mos-h-ch.mos-h-user .mos-h-fb{animation:mos-wave-b .9s steps(1) infinite}
+@keyframes mos-wave-a{0%{opacity:1}50%{opacity:0}}
+@keyframes mos-wave-b{0%{opacity:0}50%{opacity:1}}
+.mos-page .mos-st-user svg.mos-ch{animation:mos-raise 1.4s ease-in-out infinite}
+@keyframes mos-raise{0%,60%,100%{transform:translateY(0)}75%{transform:translateY(-2px)}}
+@media (prefers-reduced-motion:reduce){.mos-page .mos-h-ch.mos-h-user .mos-h-fa,.mos-page .mos-h-ch.mos-h-user .mos-h-fb,.mos-page .mos-st-user svg.mos-ch{animation:none}.mos-page .mos-h-ch.mos-h-user .mos-h-fa{opacity:1}}
+.mos-page .mos-askbox{border:1px solid #ff7a00;border-radius:8px;padding:6px 8px;margin:6px 0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;font-size:12px;overflow-wrap:anywhere;background:color-mix(in srgb,#ff7a00 8%,transparent)}
+.mos-page .mos-askbox button{margin-top:4px;font-size:12px;padding:5px 9px;border-radius:6px;border:1px solid #ff7a00;background:color-mix(in srgb,#ff7a00 16%,var(--card));color:var(--text);cursor:pointer}
 .mos-page .mos-st-work svg.mos-ch{animation:mos-type .5s steps(2) infinite}
 .mos-page .mos-bub{position:relative;box-sizing:border-box;width:100%;max-width:100%;margin-top:5px;font-size:9.5px;line-height:1.25;text-align:center;
  background:var(--elevated,var(--card));border:1px solid var(--mos-wk);border-radius:6px;padding:2px 4px;color:var(--text-strong,var(--text));
