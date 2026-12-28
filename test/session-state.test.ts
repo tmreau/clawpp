@@ -44,7 +44,7 @@ test("isLiveRun : un statut terminal ou hasActiveRun=false l'emporte sur un « r
   assert.equal(isLiveRun({ status: "queued" }), true);
 });
 
-test("parent qui a yield pendant qu'un enfant tourne : en attente, pas en détente", () => {
+test("parent qui a yield pendant qu'un enfant tourne : délégué, pas en détente", () => {
   const m = resolve([
     { key: P, status: "done", hasActiveRun: false, hasActiveSubagentRun: true, yieldWaitReasons: ["children"], childSessions: [C1] },
     { key: C1, spawnedBy: P, status: "running", hasActiveRun: true, subagentRunState: "active" },
@@ -103,7 +103,7 @@ test("enfants imbriqués : l'enfant qui attend son propre enfant reste aussi à 
   assert.deepEqual(m.get(C1)!.waitingOn, [G]);
 });
 
-test("cascade sans aucun champ Gateway : petit-enfant actif → enfant et parent en attente", () => {
+test("cascade sans aucun champ Gateway : petit-enfant actif → enfant et parent délégués", () => {
   const m = resolve([
     { key: G, spawnedBy: C1, status: "running" },
     { key: C1, spawnedBy: P, status: "done" },
@@ -185,7 +185,7 @@ test("attente de l'utilisateur : prioritaire sur travail (ask_user bloque un tou
   assert.equal(withUserWait("work", false), "work");
 });
 
-test("enfant qui attend l'utilisateur : le parent reste en attente de cet enfant", () => {
+test("enfant qui attend l'utilisateur : le parent reste délégué (attend cet enfant)", () => {
   const m = resolve([
     { key: P, status: "done", hasActiveSubagentRun: false },
     { key: C1, spawnedBy: P, status: "done", hasActiveRun: false },

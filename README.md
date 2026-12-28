@@ -14,7 +14,7 @@ take the lift, and wander off to the break room — live, right inside the Contr
 ![OpenClaw](https://img.shields.io/badge/OpenClaw-%E2%89%A5%202026.11.10-e3b341)
 ![Type](https://img.shields.io/badge/plugin-feature%20%2B%20Control%20UI-3d7bfd)
 ![Agent tools](https://img.shields.io/badge/agent%20tools-none-22c55e)
-![Version](https://img.shields.io/badge/version-0.4.2-9b51e0)
+![Version](https://img.shields.io/badge/version-0.4.3-9b51e0)
 
 </div>
 
@@ -78,12 +78,12 @@ the agent named `dev`.
 **+2, +3… — one floor per family**, in config order, each with its own dev pod held by
 `<prefix>dev` (e.g. `make-dev`). A group with more agents than poles spills over to the next floor.
 
-**Character states.** *Attend ta réponse* (raises its hand) · *au travail* (working) · *en attente*
-(waiting for sub-agents) · *pas encore démarré* (turn queued, not started yet) · *bloquée* (blocked) ·
+**Character states.** *Attend ta réponse* (raises its hand) · *au travail* (working) · *délégué*
+(waiting for its sub-agents) · *en attente* (turn queued, not started yet) · *bloquée* (blocked) ·
 *en pause* (paused). All but paused sessions sit at their pole's desks, with a speech bubble or a raised
 hand and a lit screen. Paused ones head to the break room.
 
-**Waiting for sub-agents** (*en attente*, ⏳). A session whose turn has ended but that still waits for
+**Waiting for sub-agents** (*délégué*, ⏳). A session whose turn has ended but that still waits for
 the sub-agents it spawned (`sessions_spawn` then `sessions_yield`, `agents_wait` or a completion event)
 stays at its desk with an hourglass, instead of going to the break room. Its details list the
 sub-agents it waits for. It works recursively: a sub-agent waiting for its own sub-agents waits at
@@ -105,7 +105,7 @@ its head and waves; in the list view the desk's avatar raises its hand, with an 
 tooltip and the session details say what it asks: the beginning of the question, or the kind of approval
 (the program name for exec, the request title for plugins; never the full command). **Répondre dans la
 session** in the details opens the session, where you answer as usual. A sub-agent raising its hand
-keeps its parent *waiting* (⏳). The hand goes down as soon as the request is answered, cancelled or
+keeps its parent *délégué* (⏳). The hand goes down as soon as the request is answered, cancelled or
 expired.
 
 Detection only uses the Gateway's structured pending requests, read with your own permissions, read only:

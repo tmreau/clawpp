@@ -17,7 +17,7 @@ const RECENT_MS = 15 * 60_000;
 const FRESH_MS = 6_000;
 const SESSION_LIMIT = 100;
 const PERIOD_MS = { "24h": 86_400_000, "7d": 7 * 86_400_000, all: Infinity };
-const LBL = { work: "au travail", wait: "pas encore démarré", block: "bloquée", await: "en attente", user: "attend ta réponse", idle: "en pause" };
+const LBL = { work: "au travail", wait: "en attente", block: "bloquée", await: "délégué", user: "attend ta réponse", idle: "en pause" };
 const ORD = { user: 0, work: 1, await: 2, wait: 3, block: 4, idle: 5 };
 /** Tâches actives : la session reste à son pôle et ses liens d'invocation restent « en direct ». */
 const ACTIVE = new Set(["work", "wait", "await", "user"]);
@@ -25,7 +25,7 @@ const ASK_KIND = { question: "question", exec: "approbation", plugin: "approbati
 const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
 /** Ce que demande une session qui lève la main : début de la question, ou type d'approbation (jamais de commande complète). */
 const askLine = (a) => (a.kind === "question" ? `Question : ${a.title}` : a.title);
-/** Libellé détaillé : « en attente · 2 sous-agents ». */
+/** Libellé détaillé : « délégué · 2 sous-agents ». */
 const stateLabel = (s) => LBL[s.s]
     + (s.s === "await" && s.waitingOn.length ? ` · ${plural(s.waitingOn.length, "sous-agent")}` : "")
     + (s.s === "user" ? (s.asks?.length ? ` · ${s.asks.length > 1 ? plural(s.asks.length, "demande") : ASK_KIND[s.asks[0].kind]}` : " · indice") : "");
@@ -299,7 +299,7 @@ function mountOpenPlan(container, host, signal, initiallyPresented) {
     legendSum.setAttribute("aria-controls", legendBody.id);
     const group = (title, ...items) => { const g = el("div", "mos-legend-g"); g.append(el("b", null, title), ...items); return g; };
     legendBox.append(legendBody, legendSum);
-    legendBody.append(group("États", dot("var(--ok)", "au travail"), dot("#ff7a00", "lève la main ✋ : attend ta réponse"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "pas encore démarré"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")), group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")), group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")));
+    legendBody.append(group("États", dot("var(--ok)", "au travail"), dot("#ff7a00", "lève la main ✋ : attend ta réponse"), dot("var(--info, #5b8def)", "délégué (attend ses sous-agents) ⏳"), dot("var(--warn)", "en attente"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")), group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")), group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")));
     const LEGEND_KEY = `${PLUGIN_ID}:legend-open`;
     const setLegend = (open) => {
         legendBody.hidden = !open;
