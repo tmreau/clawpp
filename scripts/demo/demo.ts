@@ -36,6 +36,8 @@ const stress: DataSet = {
     ...Array.from({ length: 11 }, (_, i) => row("make-ops", `o${i}`, `Ops tâche ${i + 1} avec un titre plutôt long pour tester`, i % 3 === 0 ? working(`${LONG} (#${i + 1})`) : i % 3 === 1 ? { status: "queued" } : {})),
     row("make-dev", "m1", "Feature : migration des campagnes", working(LONG)),
     row("make-dev", "m2", "Refacto API", working("Running tests")),
+    row("make-dev", "m3", "Orchestration : 12 sous-agents", { ...delegated }),
+    ...Array.from({ length: 12 }, (_, i) => sub("research", `m3-${i}`, `Lot ${i + 1}`, "agent:make-dev:dashboard:m3", working(`Traite le lot ${i + 1}`))),
     row("dev", "d1", "Feature waiting state", { ...working(LONG), spawnedCwd: "/home/node/Workspace/clawpp" }),
     row("dev", "d2", "Sous-agent : tests", { key: "agent:dev:subagent:d2", spawnedBy: "agent:whisky:dashboard:w1", spawnDepth: 1, ...working("Writing node:test cases for nested children and abnormal endings") }),
     row("dev", "d3", "Sous-agent en pause", { key: "agent:dev:subagent:d3", spawnedBy: "agent:whisky:dashboard:w1", spawnDepth: 1, subagentRunState: "paused", yieldWaitReasons: ["children"], hasActiveSubagentRun: true }),
@@ -81,7 +83,9 @@ const readme: DataSet = {
   questions: [
     question("agent:make-product:dashboard:onboard", "make-product", "On garde le parcours actuel ou on teste la nouvelle page d'accueil ?"),
   ],
-  exec: [],
+  exec: [
+    { id: "a-lint", createdAtMs: now - 20_000, expiresAtMs: now + 900_000, request: { command: "npm publish --dry-run", commandArgv: ["npm", "publish", "--dry-run"], sessionKey: "agent:dev:subagent:lint", agentId: "dev" } },
+  ],
   plugin: [
     { id: "p-synth", createdAtMs: now - 40_000, expiresAtMs: now + 900_000, request: { title: "Publier la synthèse sur Slack", description: "", sessionKey: "agent:research:dashboard:synth", agentId: "research" } },
   ],

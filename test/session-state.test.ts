@@ -208,3 +208,14 @@ test("champs inattendus (types invalides) : ignorés sans planter", () => {
   const m = resolve([{ key: P, status: 42, hasActiveSubagentRun: "yes", yieldWaitReasons: "children", childSessions: [null, 3, ""] } as unknown as Row]);
   assert.equal(st(m, P), "idle");
 });
+
+test("libellé court de carte : « t'attend », « délégué · N », les autres inchangés", async () => {
+  const { cardLabel } = await import("../src/session-state.ts");
+  assert.equal(cardLabel("user", 0, "attend ta réponse"), "t'attend");
+  assert.equal(cardLabel("await", 2, "délégué"), "délégué · 2");
+  assert.equal(cardLabel("await", 12, "délégué"), "délégué · 12");
+  assert.equal(cardLabel("await", 0, "délégué"), "délégué");
+  for (const [st, full] of [["work", "au travail"], ["wait", "en attente"], ["block", "bloquée"], ["idle", "en pause"]] as const) {
+    assert.equal(cardLabel(st, 3, full), full);
+  }
+});

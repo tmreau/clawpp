@@ -379,6 +379,15 @@ export function avatarRows(look: Look, view: "f" | "b", pose: keyof typeof LEGS)
  * Gabarit : tête (n lignes), cou, torse (7 lignes, bras en colonnes 1 et 11), jambes ; largeur 13.
  */
 export const RAISE_EXTRA_ROWS = 3;
+
+/**
+ * Le personnage lève la main (sprite bras levé + halo orange) : seulement assis à son bureau, en état « user »
+ * (attend ta réponse). En chemin ou en détente, il marche ou se repose normalement.
+ */
+export function raisesHand(state: HotelState, atDesk: boolean): boolean {
+  return state === "user" && atDesk;
+}
+let haloSeq = 0;
 export function raiseArm(rows: readonly string[], legs: number, frame: 0 | 1): string[] {
   const g = [...Array.from({ length: RAISE_EXTRA_ROWS }, () => "............."), ...rows].map((r) => r.padEnd(13, ".").split(""));
   const torso = g.length - legs - 7;                          // première ligne du torse
@@ -714,7 +723,19 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
   const floorL = sv("g");
   const objL = sv("g");
   const signL = sv("g");
-  svg.append(floorL, objL, signL);
+  // Dégradés du halo « main levée » (ids uniques : plusieurs vues hôtel peuvent coexister).
+  const haloId = `mos-h-halo-${++haloSeq}`;
+  const defs = sv("defs");
+  for (const [suffix, core] of [["floor", 0.85], ["aura", 0.62]] as const) {
+    const rg = sv("radialGradient", { id: `${haloId}-${suffix}`, cx: "50%", cy: "50%", r: "50%" });
+    rg.append(
+      sv("stop", { offset: "0%", "stop-color": "#ffb066", "stop-opacity": core }),
+      sv("stop", { offset: "45%", "stop-color": "#ff7a00", "stop-opacity": core * 0.55 }),
+      sv("stop", { offset: "100%", "stop-color": "#ff7a00", "stop-opacity": 0 }),
+    );
+    defs.append(rg);
+  }
+  svg.append(defs, floorL, objL, signL);
   const legend = document.createElement("div");
   legend.className = "mos-h-legend";
   const caption = document.createElement("div");
@@ -1003,9 +1024,16 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     const g = sv("g", { class: "mos-h-ch", tabindex: "0", role: "button" });
     const ring = sv("ellipse", { cx: 0, cy: 0, rx: 12, ry: 6, class: "mos-h-ring" });
     const shadow = sv("ellipse", { cx: 0, cy: 0, rx: 9, ry: 4, fill: "rgba(0,0,0,.18)" });
+    // Halo « main levée » : lueur au sol + aura derrière la silhouette (masqué sauf en état « user » au bureau).
+    // Dans le groupe du personnage : il suit l'ordre de profondeur isométrique (les objets devant le recouvrent).
+    const halo = sv("g", { class: "mos-h-halo", "aria-hidden": "true" });
+    halo.append(
+      sv("ellipse", { class: "mos-h-halo-floor", cx: 0, cy: 0, rx: 28, ry: 13, fill: `url(#${haloId}-floor)` }),
+      sv("ellipse", { class: "mos-h-halo-aura", cx: 0, cy: -26, rx: 25, ry: 34, fill: `url(#${haloId}-aura)` }),
+    );
     const b = sv("g", { class: "mos-h-body" });
     const bubble = sv("g", { class: "mos-h-bub" });
-    g.append(sv("title"), ring, shadow, b, bubble);
+    g.append(sv("title"), ring, halo, shadow, b, bubble);
     const ch: Ch = { key: s.key, spot: null, floor: 0, goal: null, rideNext: false, ride: 0, pos: { ...OUTSIDE }, path: [], mode: "rest", dir: "px", look: lookOf(s), data: s, g, body: b, bubble, spriteKey: "", stepT: 0, alpha: 1, note: null };
     const pick = () => opts.onSelect(s.key);
     g.addEventListener("click", pick);
@@ -1023,7 +1051,7 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     const { view, flip } = viewOf(ch.dir);
     const L = ch.look;
     // Main levée seulement au bureau (assis) : en chemin, le personnage marche normalement.
-    const raised = ch.data.s === "user" && !!sp && sp.act === "desk";
+    const raised = raisesHand(ch.data.s, !!sp && sp.act === "desk");
     const key = `${view}${flip ? 1 : 0}${pose}${L.shirt}${L.robot}${L.dev}${L.suit}${raised ? "R" : ""}`;
     if (key !== ch.spriteKey) {
       ch.spriteKey = key;
@@ -1044,6 +1072,8 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     }
     const lift = sp ? sp.lift : 0;
     ch.body.setAttribute("transform", `translate(0,${-lift})`);
+    // L'aura du halo suit la hauteur du siège (personnage assis).
+    if (raised) ch.g.querySelector(".mos-h-halo-aura")?.setAttribute("cy", String(-lift - 26));
     const rows = pose === "sit" ? 22 : 25;
     const top = -(rows + 1) * PX - lift - 5;
     // Bulle : note d'arrivée, état au bureau, rien en détente (l'activité suffit).
@@ -1066,7 +1096,7 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     }
     ch.g.classList.toggle("mos-h-work", !!sp && sp.act === "desk" && ch.data.s === "work");
     ch.g.classList.toggle("mos-h-await", !!sp && sp.act === "desk" && ch.data.s === "await");
-    ch.g.classList.toggle("mos-h-user", !!sp && sp.act === "desk" && ch.data.s === "user");
+    ch.g.classList.toggle("mos-h-user", raised);
     ch.g.classList.toggle("mos-h-play", !!sp && (sp.act === "pingpong" || sp.act === "babyfoot"));
     ch.g.classList.toggle("mos-h-sel", selected === ch.key);
     const where = sp ? (sp.act === "desk" ? "au bureau" : "en détente") : ch.mode === "leave" ? "sort" : "se déplace";

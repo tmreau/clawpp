@@ -11,7 +11,7 @@ import { mountHotel } from "./hotel.js";
 import { computeLayout, floorName, type Layout } from "./layout.js";
 import { DEFAULT_CONFIG, normalizeConfig, type OpenPlanConfig } from "./config-schema.js";
 import type { contract } from "./index.js";
-import { applyWaiting, baseState, waitSignals, withUserWait, type St, type WaitSignals } from "./session-state.js";
+import { applyWaiting, baseState, cardLabel, waitSignals, withUserWait, type St, type WaitSignals } from "./session-state.js";
 import { observerHint, questionHint, type Pending } from "./user-wait.js";
 import { createPendingWatch } from "./pending-watch.js";
 import { labelWidth, linkLabel } from "./link-label.js";
@@ -744,7 +744,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
         sc.append(el("div", "mos-mon"), el("div", "mos-tbl"));
         if (s.s === "idle") sc.append(el("span", "mos-cup", "☕"));
         if (s.s === "await") sc.append(el("span", "mos-hg", "⏳"));
-        d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", stateLabel(s) + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
+        d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", cardLabel(s.s, s.waitingOn.length, LBL[s.s]) + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
         // Étape en cours : dans la carte, sous l'état (2 lignes au plus), jamais par-dessus la plaque du pôle ou les voisins.
         if (s.s === "work" && s.head) { const b = el("div", "mos-bub"); b.append(el("span", "mos-bub-t", s.head)); d.append(b); }
         d.addEventListener("click", () => select(s.key));
