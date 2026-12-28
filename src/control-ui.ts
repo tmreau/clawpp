@@ -659,13 +659,17 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
           + ((fresh.get(s.key) ?? 0) > now ? " mos-ping" : "") + (dockKey === s.key ? " mos-docked" : ""));
         d.type = "button"; d.dataset.key = s.key;
         d.setAttribute("aria-label", `${s.title} — ${LBL[s.s]} (${RL[s.role]})`);
-        d.title = `${s.title}\n${LBL[s.s]} · ${RL[s.role]}${s.owner ? " · " + s.owner : ""}${s.by ? "\nInvoquée par " + shortK(s.by) : ""}\nMis à jour ${ago(s.upd)}`;
-        if (s.s === "work" && s.head) d.append(el("div", "mos-bub", s.head));
+        // Infobulle : texte complet (titre, état, étape en cours) ; la carte n'en montre qu'un extrait tronqué.
+        d.title = `${s.title}\n${LBL[s.s]} · ${RL[s.role]}${s.owner ? " · " + s.owner : ""}${s.by ? "\nInvoquée par " + shortK(s.by) : ""}`
+          + (s.s === "work" && s.head ? `\nÉtape : ${s.head}` : "")
+          + `\nMis à jour ${ago(s.upd)}`;
         const sc = el("div", "mos-scene");
         sc.append(sprite(s.role === "cron" ? "r" : "p", s.role === "main" ? (s.owner ?? s.key) : s.key, s.role === "sub"));
         sc.append(el("div", "mos-mon"), el("div", "mos-tbl"));
         if (s.s === "idle") sc.append(el("span", "mos-cup", "☕"));
         d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", LBL[s.s] + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
+        // Étape en cours : dans la carte, sous l'état (2 lignes au plus), jamais par-dessus la plaque du pôle ou les voisins.
+        if (s.s === "work" && s.head) { const b = el("div", "mos-bub"); b.append(el("span", "mos-bub-t", s.head)); d.append(b); }
         d.addEventListener("click", () => select(s.key));
         desks.append(d);
       }
