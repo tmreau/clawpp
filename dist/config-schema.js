@@ -2,6 +2,7 @@
 // Fichier sans dépendance : partagé par le backend (validation, opération « layout »),
 // la page du Control UI et le script qui écrit le schéma dans openclaw.plugin.json.
 export const MAX_POLES_PER_FLOOR = 6;
+export const DEFAULT_ATTENTION = { notify: true, sound: true, observerHint: false, questionHint: false };
 const poles = {
     type: "integer",
     minimum: 1,
@@ -53,9 +54,30 @@ export const CONFIG_JSON_SCHEMA = {
                 },
             },
         },
+        attention: {
+            type: "object",
+            additionalProperties: false,
+            description: "Agents qui attendent une réponse de l'utilisateur (question ask_user, approbation exec ou plugin).",
+            properties: {
+                notify: { type: "boolean", default: true, description: "Notification navigateur quand un agent commence à attendre une réponse (une par attente, effacée à la réponse)." },
+                sound: { type: "boolean", default: true, description: "Son dans la page quand la notification navigateur est refusée ou indisponible." },
+                observerHint: { type: "boolean", default: false, description: "Compter aussi l'avis de l'observateur de la Gateway (« waiting-on-user », évalué par un modèle). Désactivé par défaut." },
+                questionHint: { type: "boolean", default: false, description: "Heuristique : compter une session dont le dernier message de l'agent finit par « ? ». Faux positifs probables. Désactivé par défaut." },
+            },
+        },
     },
 };
-export const DEFAULT_CONFIG = { title: "", polesPerFloor: MAX_POLES_PER_FLOOR, openPlanLabel: "Open plan", families: [] };
+export const DEFAULT_CONFIG = { title: "", polesPerFloor: MAX_POLES_PER_FLOOR, openPlanLabel: "Open plan", families: [], attention: DEFAULT_ATTENTION };
+const bool = (v, d) => (typeof v === "boolean" ? v : d);
+export function normalizeAttention(raw) {
+    const a = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {});
+    return {
+        notify: bool(a.notify, DEFAULT_ATTENTION.notify),
+        sound: bool(a.sound, DEFAULT_ATTENTION.sound),
+        observerHint: bool(a.observerHint, DEFAULT_ATTENTION.observerHint),
+        questionHint: bool(a.questionHint, DEFAULT_ATTENTION.questionHint),
+    };
+}
 const int = (v, d) => (typeof v === "number" && Number.isInteger(v) && v >= 1 && v <= MAX_POLES_PER_FLOOR ? v : d);
 const text = (v, d, max = 40) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : d);
 /** Configuration complète à partir d'une valeur brute (tolérante : ignore ce qui est invalide). */
@@ -82,5 +104,5 @@ export function normalizeConfig(raw) {
             polesPerFloor: int(o.polesPerFloor, polesPerFloor),
         });
     }
-    return { title: typeof r.title === "string" ? r.title.trim().slice(0, 60) : "", polesPerFloor, openPlanLabel: text(r.openPlanLabel, DEFAULT_CONFIG.openPlanLabel), families };
+    return { title: typeof r.title === "string" ? r.title.trim().slice(0, 60) : "", polesPerFloor, openPlanLabel: text(r.openPlanLabel, DEFAULT_CONFIG.openPlanLabel), families, attention: normalizeAttention(r.attention) };
 }

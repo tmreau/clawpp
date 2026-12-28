@@ -96,6 +96,30 @@ otherwise the break room. How it is detected, strongest signal first:
    active in the last 6 hours, and `yieldWaitReasons` is ignored when the Gateway says no descendant is active.
 
 A running, queued or failed turn always wins over waiting.
+
+**Waiting for you** (*attend ta réponse*, ✋). A session with a pending `ask_user` question or a pending
+exec / plugin approval stays at its desk with a waving hand, ahead of every other state (during an
+`ask_user` the turn is still running). The header shows **✋ N t'attendent**: click it for the list, click
+an entry to open the session (or the approval page for an approval without a session). The sidebar
+entry gets a `✋N` badge. A sub-agent waiting for you also keeps its parent *waiting*.
+
+Detection only uses the Gateway's structured pending requests, read with your own permissions:
+`question.list` + `question.requested` / `question.resolved` (needs `operator.questions`), and
+`exec.approval.list` / `plugin.approval.list` + their `requested` / `resolved` events (needs
+`operator.approvals`). Lists and events are reconciled by id (a request answered during a list call is
+not resurrected), lists are re-read every 30 s and on reconnection, and requests disappear at their
+expiry. A family you can't read is reported in the counter's tooltip. Two optional hints, **off by
+default**: the Gateway observer's `waiting-on-user` assessment (model-generated) and a text heuristic
+(the agent's last message ends with `?`).
+
+**Notifications.** One browser notification per wait (a session going from nothing to answer to at
+least one request), closed as soon as everything is answered, cancelled or expired; clicking it opens the
+session. No notification for the session you are looking at, nor for waits already pending when the
+page loads. The 🔔 button asks for the browser permission (browsers require a click), then mutes or
+unmutes this browser. If notifications are denied or unsupported, clawpp falls back to an in-app toast,
+the counter and badge, and a short sound (🔊 toggles it). Notifications only fire while a Control UI tab
+is open; for phone or chat alerts, use OpenClaw's own **Settings → Notifications** (Web Push, and
+*Chat apps* for Telegram, Slack, Discord…).
 Automations show up as little robots.
 
 ## Install
@@ -140,6 +164,12 @@ Gateway.
       polesPerFloor: 6,          // optional, overrides the global value
     },
   ],
+  attention: {
+    notify: true,                // browser notification when an agent starts waiting for you
+    sound: true,                 // in-app sound when the browser notification isn't possible
+    observerHint: false,         // also trust the Gateway observer's "waiting-on-user" (model-generated)
+    questionHint: false,         // heuristic: the agent's last message ends with "?" (false positives)
+  },
 }
 ```
 
@@ -155,6 +185,10 @@ openclaw config set plugins.entries.clawpp.config \
 | `polesPerFloor` | `6` | `1`–`6`. The floor plan has 3 islands on each side of the aisle. |
 | `openPlanLabel` | `"Open plan"` | Floor +1. |
 | `families[]` | `[]` | Up to 12. The longest matching prefix wins. |
+| `attention.notify` | `true` | Browser notifications for agents waiting for you. Each browser can also mute them (🔔). |
+| `attention.sound` | `true` | Fallback sound when notifications are denied or unsupported (🔊 per browser). |
+| `attention.observerHint` | `false` | Count the Gateway observer's `waiting-on-user` assessment. |
+| `attention.questionHint` | `false` | Count an agent whose last message ends with `?`. Loads last messages. |
 
 ## How sessions are placed
 
@@ -185,7 +219,7 @@ openclaw config set plugins.entries.clawpp.config \
 ```sh
 npm install
 npm run lint       # typecheck src/ + test/
-npm test           # node --test (unit tests in test/, run as TypeScript by Node ≥ 23)
+npm test           # node --test (unit + integration tests in test/, run as TypeScript by Node ≥ 23)
 npm run build      # tsc + server bundle + `openclaw plugins build` + config schema check — commit dist/
 npm run validate
 openclaw plugins install --force .
@@ -200,6 +234,8 @@ src/
   config-schema.ts  config JSON schema and normalisation (shared)
   layout.ts         pure layout engine: floors, poles, colours, session → pole
   session-state.ts  pure session states: work / queued / blocked / waiting for sub-agents / paused
+  user-wait.ts      pure: pending questions/approvals store, optional hints, one-notification-per-wait ledger
+  user-watch.ts     browser: Gateway lists + events, notifications (Web Notifications, toast + sound fallback)
   control-ui.ts     page: list view, details, sidebar entry, selected icon
   hotel.ts          isometric hotel view: floors, lift, pathfinding, furniture
 scripts/logo.py     pixel-art logo generator → assets/logo.svg
@@ -215,6 +251,9 @@ docs/               README images
 - **Browser side.** The page reads agents and sessions through the Control UI host
   (`host.agents`, `host.sessions.observe`). It can open a session beside the page
   (`host.dock.openSession`) or navigate to it.
+- **Pending requests.** The browser side also reads `question.list`, `exec.approval.list` and
+  `plugin.approval.list` (and their events) with the signed-in operator's own scopes, read only:
+  clawpp never answers, approves or resolves anything.
 - **Icons.** The logo (`assets/icon.png`, generated by `scripts/logo.py`) is the plugin's identity
   icon in OpenClaw's plugin list, settings and install cards. The sidebar keeps a building, because
   sidebar icons are drawn as single-colour masks:

@@ -38,9 +38,9 @@ const FLOOR_KEY = "clawpp:hotel-floor";
 const HAIRS = ["#3b2a20", "#1d1d1d", "#a0622d", "#e0b866", "#6d4c41", "#b8b8b8", "#c0392b", "#2d5bd1"];
 const PANTS = ["#33415c", "#2c3e50", "#4a3b2a", "#5b6170", "#1f2933"];
 const SKINS = ["#f6d2b5", "#ecb78f", "#cf9466", "#9a6141", "#6e4430"];
-const STATE_COLOR = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", idle: "#8a96a3" };
-const STATE_LABEL = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", idle: "en pause" };
-const BUBBLE = { work: "…", wait: "?", block: "!", await: "⏳", idle: "zZ" };
+const STATE_COLOR = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", user: "#ff7a00", idle: "#8a96a3" };
+const STATE_LABEL = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", user: "attend ta réponse", idle: "en pause" };
+const BUBBLE = { work: "…", wait: "?", block: "!", await: "⏳", user: "✋", idle: "zZ" };
 /** Infobulle : sous-agents attendus par une session « await ». */
 const waitNote = (s) => {
     if (s.s !== "await")
@@ -972,6 +972,7 @@ export function mountHotel(opts) {
         }
         ch.g.classList.toggle("mos-h-work", !!sp && sp.act === "desk" && ch.data.s === "work");
         ch.g.classList.toggle("mos-h-await", !!sp && sp.act === "desk" && ch.data.s === "await");
+        ch.g.classList.toggle("mos-h-user", !!sp && sp.act === "desk" && ch.data.s === "user");
         ch.g.classList.toggle("mos-h-play", !!sp && (sp.act === "pingpong" || sp.act === "babyfoot"));
         ch.g.classList.toggle("mos-h-sel", selected === ch.key);
         const where = sp ? (sp.act === "desk" ? "au bureau" : "en détente") : ch.mode === "leave" ? "sort" : "se déplace";
@@ -1086,7 +1087,7 @@ export function mountHotel(opts) {
         instantNext = false;
         selected = u.selected;
         layout = u.layout;
-        const rank = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
+        const rank = { user: 0, work: 1, await: 2, wait: 3, block: 4, idle: 5 };
         const want = new Map(u.sessions.map((s) => [s.key, s]));
         // 1. Sorties : sessions masquées (filtre, archivage) ou sans pôle.
         for (const ch of [...chars.values()]) {

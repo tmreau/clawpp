@@ -5,8 +5,8 @@
 
 import { DEV_COLOR, floorName, type Layout, type PoleInfo } from "./layout.js";
 
-/** « await » : attend ses sous-agents — reste à son bureau, comme toute session active (voir session-state.ts). */
-export type HotelState = "work" | "wait" | "block" | "await" | "idle";
+/** « user » : attend une réponse de l'utilisateur ; « await » : attend ses sous-agents — reste à son bureau, comme toute session active (voir session-state.ts). */
+export type HotelState = "work" | "wait" | "block" | "await" | "user" | "idle";
 export type HotelSession = {
   key: string;
   agentId: string;
@@ -68,9 +68,9 @@ const FLOOR_KEY = "clawpp:hotel-floor";
 const HAIRS = ["#3b2a20", "#1d1d1d", "#a0622d", "#e0b866", "#6d4c41", "#b8b8b8", "#c0392b", "#2d5bd1"];
 const PANTS = ["#33415c", "#2c3e50", "#4a3b2a", "#5b6170", "#1f2933"];
 const SKINS = ["#f6d2b5", "#ecb78f", "#cf9466", "#9a6141", "#6e4430"];
-const STATE_COLOR: Record<HotelState, string> = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", idle: "#8a96a3" };
-const STATE_LABEL: Record<HotelState, string> = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", idle: "en pause" };
-const BUBBLE: Record<HotelState, string> = { work: "…", wait: "?", block: "!", await: "⏳", idle: "zZ" };
+const STATE_COLOR: Record<HotelState, string> = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", user: "#ff7a00", idle: "#8a96a3" };
+const STATE_LABEL: Record<HotelState, string> = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", user: "attend ta réponse", idle: "en pause" };
+const BUBBLE: Record<HotelState, string> = { work: "…", wait: "?", block: "!", await: "⏳", user: "✋", idle: "zZ" };
 /** Infobulle : sous-agents attendus par une session « await ». */
 const waitNote = (s: HotelSession) => {
   if (s.s !== "await") return "";
@@ -1030,6 +1030,7 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     }
     ch.g.classList.toggle("mos-h-work", !!sp && sp.act === "desk" && ch.data.s === "work");
     ch.g.classList.toggle("mos-h-await", !!sp && sp.act === "desk" && ch.data.s === "await");
+    ch.g.classList.toggle("mos-h-user", !!sp && sp.act === "desk" && ch.data.s === "user");
     ch.g.classList.toggle("mos-h-play", !!sp && (sp.act === "pingpong" || sp.act === "babyfoot"));
     ch.g.classList.toggle("mos-h-sel", selected === ch.key);
     const where = sp ? (sp.act === "desk" ? "au bureau" : "en détente") : ch.mode === "leave" ? "sort" : "se déplace";
@@ -1136,7 +1137,7 @@ export function mountHotel(opts: { onSelect: (key: string) => void; reducedMotio
     instantNext = false;
     selected = u.selected;
     layout = u.layout;
-    const rank: Record<HotelState, number> = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
+    const rank: Record<HotelState, number> = { user: 0, work: 1, await: 2, wait: 3, block: 4, idle: 5 };
     const want = new Map(u.sessions.map((s) => [s.key, s]));
 
     // 1. Sorties : sessions masquées (filtre, archivage) ou sans pôle.

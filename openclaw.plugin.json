@@ -79,6 +79,33 @@
             }
           }
         }
+      },
+      "attention": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Agents qui attendent une réponse de l'utilisateur (question ask_user, approbation exec ou plugin).",
+        "properties": {
+          "notify": {
+            "type": "boolean",
+            "default": true,
+            "description": "Notification navigateur quand un agent commence à attendre une réponse (une par attente, effacée à la réponse)."
+          },
+          "sound": {
+            "type": "boolean",
+            "default": true,
+            "description": "Son dans la page quand la notification navigateur est refusée ou indisponible."
+          },
+          "observerHint": {
+            "type": "boolean",
+            "default": false,
+            "description": "Compter aussi l'avis de l'observateur de la Gateway (« waiting-on-user », évalué par un modèle). Désactivé par défaut."
+          },
+          "questionHint": {
+            "type": "boolean",
+            "default": false,
+            "description": "Heuristique : compter une session dont le dernier message de l'agent finit par « ? ». Faux positifs probables. Désactivé par défaut."
+          }
+        }
       }
     }
   },
@@ -87,9 +114,9 @@
   },
   "controlUi": {
     "navigationIcon": "assets/navigation-icon.svg",
-    "entry": "dist/control-ui/667f03c22257fd278efac008939de58034e816829eed87b7cfa1b43887601a16/index.js",
+    "entry": "dist/control-ui/59a56e3667781f413b06441203ed3179529fafdf10fbba34c4f3b0e9f7f20d89/index.js",
     "styles": [
-      "dist/control-ui/667f03c22257fd278efac008939de58034e816829eed87b7cfa1b43887601a16/index.css"
+      "dist/control-ui/59a56e3667781f413b06441203ed3179529fafdf10fbba34c4f3b0e9f7f20d89/index.css"
     ]
   },
   "contracts": {

@@ -11,7 +11,9 @@ import { mountHotel } from "./hotel.js";
 import { computeLayout, floorName, type Layout } from "./layout.js";
 import { DEFAULT_CONFIG, normalizeConfig, type OpenPlanConfig } from "./config-schema.js";
 import type { contract } from "./index.js";
-import { applyWaiting, baseState, waitSignals, type St, type WaitSignals } from "./session-state.js";
+import { applyWaiting, baseState, waitSignals, withUserWait, type St, type WaitSignals } from "./session-state.js";
+import { observerHint, questionHint, type Pending } from "./user-wait.js";
+import { createUserWatch, type UserWatch } from "./user-watch.js";
 
 const PLUGIN_ID = "clawpp";
 const PAGE_ID = "open-plan";
@@ -50,19 +52,29 @@ type Desk = {
   sig: WaitSignals;
   /** État « await » : enfants encore en cours qui retiennent la session à son pôle. */
   waitingOn: string[];
+  /** État de base, avant l'attente de l'utilisateur et des sous-agents. */
+  base: St;
+  /** Indices optionnels d'attente de l'utilisateur (activés par la config « attention »). */
+  hintObserver: boolean;
+  hintQuestion: boolean;
+  /** État « user » : demandes en attente de réponse (questions, approbations) ; vide pour un simple indice. */
+  asks: readonly Pending[];
 };
 type AgentInfo = { id: string; name: string; emoji: string };
 /** fa/ta : agents (libellés) ; fr/tr : pôles affichés (ancrage des flèches). */
 type Edge = { id: string; from: string; to: string; fa: string; ta: string; fr: string; tr: string; on: boolean; isNew: boolean };
 
-const LBL: Record<St, string> = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", idle: "en pause" };
-const ORD: Record<St, number> = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
+const LBL: Record<St, string> = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", user: "attend ta réponse", idle: "en pause" };
+const ORD: Record<St, number> = { user: 0, work: 1, await: 2, wait: 3, block: 4, idle: 5 };
 /** Tâches actives : la session reste à son pôle et ses liens d'invocation restent « en direct ». */
-const ACTIVE: ReadonlySet<St> = new Set<St>(["work", "wait", "await"]);
+const ACTIVE: ReadonlySet<St> = new Set<St>(["work", "wait", "await", "user"]);
+const ASK_KIND: Record<Pending["kind"], string> = { question: "question", exec: "approbation exec", plugin: "approbation" };
 const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
 /** Libellé détaillé : « en attente · 2 sous-agents ». */
-const stateLabel = (s: { s: St; waitingOn: readonly string[] }) =>
-  LBL[s.s] + (s.s === "await" && s.waitingOn.length ? ` · ${plural(s.waitingOn.length, "sous-agent")}` : "");
+const stateLabel = (s: { s: St; waitingOn: readonly string[]; asks?: readonly Pending[] }) =>
+  LBL[s.s]
+  + (s.s === "await" && s.waitingOn.length ? ` · ${plural(s.waitingOn.length, "sous-agent")}` : "")
+  + (s.s === "user" ? (s.asks?.length ? ` · ${s.asks.length > 1 ? plural(s.asks.length, "demande") : ASK_KIND[s.asks[0]!.kind]}` : " · indice") : "");
 const RL: Record<Role, string> = { main: "session", sub: "sous-agent", cron: "automation" };
 
 const SPR: Record<"p" | "r", string[]> = {
@@ -137,8 +149,9 @@ function norm(row: ControlUiSession): Desk {
   const actor = (row.owner?.actor ?? {}) as { label?: string; type?: string };
   const role: Role = k.includes(":cron:") || row.createdVia === "cron" ? "cron" : (k.includes(":subagent:") || (row.spawnDepth ?? 0) > 0) ? "sub" : "main";
   const st = row.status ?? null;
-  // L'attente de sous-agents (« await ») est résolue ensuite sur l'ensemble des sessions (applyWaiting).
+  // L'attente de l'utilisateur et des sous-agents (« user », « await ») est résolue ensuite sur l'ensemble des sessions.
   const s: St = baseState(x);
+  const now = Date.now();
   const rest = k.split(":").slice(2);
   const fallbackTitle = rest.join(":") === "main" ? "Session principale" : rest[0] ?? k;
   return {
@@ -159,6 +172,10 @@ function norm(row: ControlUiSession): Desk {
     cwd: str(x.spawnedCwd) ?? str(x.execCwd) ?? str(x.workspaceDir) ?? null,
     sig: waitSignals(x),
     waitingOn: [],
+    base: s,
+    hintObserver: observerHint(x, now),
+    hintQuestion: role !== "cron" && questionHint(x, now),
+    asks: [],
   };
 }
 
@@ -193,7 +210,7 @@ function agentInfo(a: ControlUiAgent): AgentInfo {
   return { id: a.id, name: a.identity?.name || a.name || a.id, emoji: a.identity?.emoji || "" };
 }
 
-function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: AbortSignal, initiallyPresented: boolean) {
+function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: AbortSignal, initiallyPresented: boolean, watch: UserWatch) {
   const uid = `mos${Math.random().toString(36).slice(2, 8)}`;
   const reduceMq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
   let RM = !!reduceMq?.matches;
@@ -277,6 +294,33 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   const mBl = metric("bloquées", "mos-m-bk");
   const mD1 = metric("actives sur 24 h");
 
+  // Agents qui attendent une réponse de l'utilisateur : compteur cliquable (liste) + cloche (notifications).
+  const attn = el("div", "mos-attn");
+  const attnBtn = el("button", "mos-attn-btn");
+  attnBtn.type = "button";
+  attnBtn.setAttribute("aria-haspopup", "true");
+  attnBtn.setAttribute("aria-expanded", "false");
+  const attnList = el("div", "mos-attn-list");
+  attnList.id = `${PLUGIN_ID}-attn-list`;
+  attnList.hidden = true;
+  attnBtn.setAttribute("aria-controls", attnList.id);
+  attnBtn.addEventListener("click", () => {
+    attnList.hidden = !attnList.hidden;
+    attnBtn.setAttribute("aria-expanded", String(!attnList.hidden));
+  });
+  attnList.addEventListener("keydown", (e) => { if (e.key === "Escape") { attnList.hidden = true; attnBtn.setAttribute("aria-expanded", "false"); attnBtn.focus(); } });
+  const bell = el("button", "mos-bell");
+  bell.type = "button";
+  bell.addEventListener("click", () => {
+    const w = watch.snapshot();
+    if (w.permission === "default" && !w.prefs.muted) void watch.requestPermission();
+    else watch.setPrefs({ muted: !w.prefs.muted });
+  });
+  const soundBtn = el("button", "mos-bell mos-sound");
+  soundBtn.type = "button";
+  soundBtn.addEventListener("click", () => watch.setPrefs({ soundOff: !watch.snapshot().prefs.soundOff }));
+  attn.append(attnBtn, bell, soundBtn, attnList);
+
   // Légende : repliée par défaut, ouverte ou fermée au choix (mémorisé).
   const dot = (color: string, label: string) => {
     const sp = el("span"); const i = el("i", "mos-dot"); i.style.background = color; sp.append(i, document.createTextNode(label)); return sp;
@@ -298,7 +342,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   const group = (title: string, ...items: HTMLElement[]) => { const g = el("div", "mos-legend-g"); g.append(el("b", null, title), ...items); return g; };
   legendBox.append(legendBody, legendSum);
   legendBody.append(
-    group("États", dot("var(--ok)", "au travail"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "en file"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")),
+    group("États", dot("var(--ok)", "au travail"), dot("#ff7a00", "attend ta réponse ✋"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "en file"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")),
     group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")),
     group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")),
   );
@@ -316,7 +360,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     setLegend(legendOpen);
     try { localStorage.setItem(LEGEND_KEY, legendOpen ? "1" : "0"); } catch { /* idem */ }
   });
-  statsBar.append(metrics, legendBox);
+  statsBar.append(metrics, attn, legendBox);
 
   const flashBox = el("div", "mos-flashbox"); flashBox.setAttribute("aria-live", "polite");
   top.append(titleBar, statsBar, flashBox);
@@ -414,7 +458,12 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     try {
       const next = normalizeConfig(await client.invoke("layout", {}));
       if (signal.aborted || JSON.stringify(next) === JSON.stringify(cfg)) return;
+      const relist = next.attention.questionHint !== cfg.attention.questionHint;
       cfg = next;
+      watch.setConfig(cfg.attention);
+      // L'heuristique « ? » a besoin du dernier message de l'agent : on rouvre l'observateur avec ou sans.
+      if (relist) openSub();
+      if (lastRows) ingest(lastRows);
       render();
     } catch { /* backend indisponible : on garde la dernière configuration connue */ }
   };
@@ -423,8 +472,23 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   signal.addEventListener("abort", () => clearInterval(cfgTimer), { once: true });
   syncAgents();
 
-  const ingest = (rows: readonly ControlUiSession[]) => {
+  let lastRows: readonly ControlUiSession[] | null = null;
+  function ingest(rows: readonly ControlUiSession[]) {
+    lastRows = rows;
     state.sessions = rows.filter((r) => !r.archived && !r.isDock).map(norm);
+    // Indices optionnels d'attente de l'utilisateur (désactivés par défaut), sur des sessions sans tour en cours.
+    const at = cfg.attention;
+    const hints = new Map<string, string | null>();
+    for (const d of state.sessions) {
+      if (d.base === "idle" && ((at.observerHint && d.hintObserver) || (at.questionHint && d.hintQuestion))) hints.set(d.key, d.agentId);
+    }
+    watch.setHints(hints);
+    // Demandes en attente de réponse (questions ask_user, approbations) : état « user », prioritaire.
+    const asks = watch.snapshot().bySession;
+    for (const d of state.sessions) {
+      d.asks = asks.get(d.key) ?? [];
+      d.s = withUserWait(d.base, d.asks.length > 0 || hints.has(d.key));
+    }
     // Sessions qui attendent leurs sous-agents : restent à leur pôle (état « await »), en cascade.
     applyWaiting(state.sessions, Date.now());
     // Les sessions lancées par une session dev sont aussi dev (sous-agents d'un make-feature, etc.).
@@ -448,16 +512,29 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     seen = ks;
   };
 
-  let sub: ControlUiSessionListSubscription | null = host.sessions.observe(
-    { limit: SESSION_LIMIT, archived: false, includeDerivedTitles: true },
-    (snap) => {
-      if (signal.aborted) return;
-      state.loading = snap.loading;
-      state.err = snap.error;
-      if (snap.result) { ingest(snap.result.sessions); state.loaded = true; }
-      render();
-    },
-  );
+  let sub: ControlUiSessionListSubscription | null = null;
+  function openSub() {
+    sub?.dispose();
+    sub = host.sessions.observe(
+      { limit: SESSION_LIMIT, archived: false, includeDerivedTitles: true, ...(cfg.attention.questionHint ? { includeLastMessage: true } : {}) },
+      (snap) => {
+        if (signal.aborted) return;
+        state.loading = snap.loading;
+        state.err = snap.error;
+        if (snap.result) { ingest(snap.result.sessions); state.loaded = true; }
+        render();
+      },
+    );
+  }
+  openSub();
+  // Demandes en attente qui changent (question posée, répondue, approbation…) : on recalcule les états.
+  // Reporté d'une tâche : ingest() publie lui-même les indices au guetteur, sans réentrance.
+  let watchQueued = false;
+  const offWatch = watch.subscribe(() => {
+    if (watchQueued) return;
+    watchQueued = true;
+    queueMicrotask(() => { watchQueued = false; if (signal.aborted) return; if (lastRows) ingest(lastRows); render(); });
+  });
 
   let refreshing = false;
   async function refreshAll() {
@@ -563,6 +640,49 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
 
   function select(k: string) { state.sel = k; render(); }
 
+  /** Compteur « t'attendent », liste des attentes (clic : ouvrir la session) et état des notifications. */
+  function renderAttn() {
+    const w = watch.snapshot();
+    const eps = w.episodes;
+    attn.classList.toggle("mos-attn-on", eps.length > 0);
+    attnBtn.textContent = `✋ ${eps.length}`;
+    attnBtn.append(el("span", null, eps.length > 1 ? " t'attendent" : " t'attend"));
+    const miss = [...w.unavailable].map((k) => (k === "question" ? "questions" : `approbations ${k}`));
+    attnBtn.title = (eps.length ? `${plural(eps.length, "agent")} attend${eps.length > 1 ? "ent" : ""} ta réponse` : "Aucun agent n'attend ta réponse")
+      + (miss.length ? `\nIllisibles avec tes droits : ${miss.join(", ")}` : "");
+    attnList.replaceChildren();
+    if (!eps.length) attnList.append(el("div", "mos-empty", "Aucune question ni approbation en attente."));
+    for (const ep of eps) {
+      const b = el("button", "mos-attn-item");
+      b.type = "button";
+      const d = byKey(ep.sessionKey);
+      const who = state.agents.find((a) => a.id === ep.agentId)?.name ?? ep.agentId ?? "?";
+      const first = ep.items[0];
+      b.append(el("b", null, `${who}${d ? " · " + d.title : ""}`),
+        el("span", null, first ? `${ASK_KIND[first.kind]} : ${first.title}${ep.items.length > 1 ? ` (+${ep.items.length - 1})` : ""} · ${ago(first.createdAtMs)}` : "indice non confirmé par la Gateway"));
+      b.addEventListener("click", () => { attnList.hidden = true; attnBtn.setAttribute("aria-expanded", "false"); watch.open(ep); });
+      attnList.append(b);
+    }
+    if (miss.length) attnList.append(el("div", "mos-more", `Illisibles avec tes droits : ${miss.join(", ")}`));
+    // Cloche : permission du navigateur et sourdine locale ; haut-parleur : son de repli.
+    const off = !w.config.notify;
+    bell.disabled = off;
+    bell.textContent = off || w.prefs.muted ? "🔕" : "🔔";
+    bell.classList.toggle("mos-bell-ask", !off && !w.prefs.muted && w.permission === "default");
+    bell.title = off ? "Notifications désactivées dans la configuration du plugin (attention.notify)"
+      : w.prefs.muted ? "Notifications coupées dans ce navigateur — cliquer pour les réactiver"
+      : w.permission === "default" ? "Cliquer pour autoriser les notifications du navigateur"
+      : w.permission === "granted" ? "Notifications navigateur actives — cliquer pour les couper ici"
+      : `Notifications navigateur ${w.permission === "denied" ? "refusées" : "indisponibles"} : repli sur le bandeau, le compteur et le son — cliquer pour couper`;
+    bell.setAttribute("aria-label", bell.title);
+    const soundOff = !w.config.sound || w.prefs.soundOff;
+    soundBtn.disabled = off || !w.config.sound;
+    soundBtn.textContent = soundOff ? "🔇" : "🔊";
+    soundBtn.title = !w.config.sound ? "Son désactivé dans la configuration du plugin (attention.sound)"
+      : `Son de repli (quand la notification navigateur n'est pas possible) : ${soundOff ? "coupé" : "actif"} — cliquer pour basculer`;
+    soundBtn.setAttribute("aria-label", soundBtn.title);
+  }
+
   function render() {
     if (signal.aborted) return;
     const vis = visibleSessions();
@@ -608,6 +728,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     let wk = 0, bl = 0, d1 = 0;
     for (const s of state.sessions) { if (s.s === "work") wk++; if (s.s === "block") bl++; if (now - s.upd < 86_400_000) d1++; }
     mAg.textContent = String(rooms.length); mWk.textContent = String(wk); mBl.textContent = String(bl); mD1.textContent = String(d1);
+    renderAttn();
 
     live.className = "mos-live" + (state.err ? " mos-err" : !state.loaded ? " mos-wait" : "");
     if (!state.loaded) {
@@ -672,6 +793,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
         d.setAttribute("aria-label", `${s.title} — ${stateLabel(s)} (${RL[s.role]})`);
         d.title = `${s.title}\n${stateLabel(s)} · ${RL[s.role]}${s.owner ? " · " + s.owner : ""}${s.by ? "\nInvoquée par " + shortK(s.by) : ""}`
           + (s.s === "await" ? `\nAttend ${s.waitingOn.length ? s.waitingOn.slice(0, 4).map(shortK).join(", ") + (s.waitingOn.length > 4 ? "…" : "") : "ses sous-agents"}` : "")
+          + (s.s === "user" ? (s.asks.length ? s.asks.slice(0, 3).map((a) => `\n✋ ${ASK_KIND[a.kind]} : ${a.title}`).join("") : "\n✋ indice (non confirmé par la Gateway)") : "")
           + `\nMis à jour ${ago(s.upd)}`;
         if (s.s === "work" && s.head) d.append(el("div", "mos-bub", s.head));
         const sc = el("div", "mos-scene");
@@ -679,6 +801,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
         sc.append(el("div", "mos-mon"), el("div", "mos-tbl"));
         if (s.s === "idle") sc.append(el("span", "mos-cup", "☕"));
         if (s.s === "await") sc.append(el("span", "mos-hg", "⏳"));
+        if (s.s === "user") sc.append(el("span", "mos-hand", "✋"));
         d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", stateLabel(s) + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
         d.addEventListener("click", () => select(s.key));
         desks.append(d);
@@ -835,6 +958,15 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     for (const [k, v] of rows) dl.append(el("dt", null, k), el("dd", null, v));
     aside.append(dl);
     if (s.head) aside.append(el("div", "mos-hlbox", s.head));
+    if (s.s === "user") {
+      // Demandes en attente : résumé sûr (en-tête de question, titre d'approbation), jamais les réponses.
+      const box = el("div", "mos-askbox");
+      box.append(el("b", null, "✋ Attend ta réponse"));
+      if (!s.asks.length) box.append(el("div", null, "Indice optionnel (observateur ou « ? »), non confirmé par la Gateway."));
+      for (const a of s.asks.slice(0, 5)) box.append(el("div", null, `${ASK_KIND[a.kind]} · ${a.title} · ${ago(a.createdAtMs)}`));
+      if (s.asks.length > 5) box.append(el("div", null, `+${s.asks.length - 5} autres`));
+      aside.append(box);
+    }
 
     const kids = state.sessions.filter((x) => x.by === s.key);
     if (s.by || kids.length || s.s === "await") {
@@ -907,7 +1039,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
       window.removeEventListener("resize", reflow);
       reduceMq?.removeEventListener?.("change", onMotion);
       ro?.disconnect();
-      offChanged(); offHost();
+      offChanged(); offHost(); offWatch();
       sub?.dispose(); sub = null;
       hotel.dispose();
       root.remove();
@@ -954,9 +1086,18 @@ export default defineControlUiPlugin({
     let disposeNav: (() => void) | null = null;
     let disposeIcon: () => void = () => {};
     let cfgTitle = "";
+    let baseLabel = "";
+    // Guetteur des agents qui attendent l'utilisateur : actif tant que le Control UI est ouvert (notifications).
+    const watch = createUserWatch(host, (id) => {
+      const a = id ? host.agents.rows.find((r) => r.id === id) : undefined;
+      return a ? agentInfo(a).name : id ?? "Un agent";
+    });
     const syncNav = () => {
       if (host.signal.aborted) return;
-      const label = corpTitle(cfgTitle, host) ?? navLabel ?? LABEL;
+      baseLabel = corpTitle(cfgTitle, host) ?? (baseLabel || LABEL);
+      // Badge dans la barre latérale (l'hôte n'en propose pas) : nombre d'agents qui attendent une réponse.
+      const waiting = watch.snapshot().episodes.length;
+      const label = baseLabel + (waiting ? ` ✋${waiting}` : "");
       if (label === navLabel && disposeNav) return;
       navLabel = label || LABEL;
       disposeNav?.();
@@ -966,19 +1107,25 @@ export default defineControlUiPlugin({
     };
     syncNav();
     const unsub = host.subscribe(syncNav);
+    const unwatch = watch.subscribe(syncNav);
     const client = createFeatureClient<typeof contract>({ pluginId: PLUGIN_ID, operations: { layout: { kind: "query" } } }, host);
     const loadTitle = async () => {
-      try { cfgTitle = normalizeConfig(await client.invoke("layout", {})).title; syncNav(); } catch { /* config indisponible : titre par défaut */ }
+      try {
+        const c = normalizeConfig(await client.invoke("layout", {}));
+        cfgTitle = c.title;
+        watch.setConfig(c.attention);
+        syncNav();
+      } catch { /* config indisponible : titre et réglages par défaut */ }
     };
     void loadTitle();
     void host.agents.refresh().then(syncNav, () => {});
     const timer = setInterval(() => { if (!document.hidden) void loadTitle(); }, CONFIG_REFRESH_MS);
-    host.signal.addEventListener("abort", () => { clearInterval(timer); unsub(); disposeIcon(); }, { once: true });
+    host.signal.addEventListener("abort", () => { clearInterval(timer); unsub(); unwatch(); disposeIcon(); }, { once: true });
     host.ui.registerPage({
       id: PAGE_ID,
       label: LABEL,
       mount(container, context) {
-        const view = mountOpenPlan(container, context.host, context.signal, context.presented);
+        const view = mountOpenPlan(container, context.host, context.signal, context.presented, watch);
         if (!context.presented) view.setPresented(false);
         const onAbort = () => view.dispose();
         context.signal.addEventListener("abort", onAbort, { once: true });

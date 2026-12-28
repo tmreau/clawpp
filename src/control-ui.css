@@ -46,6 +46,26 @@
 @keyframes mos-hg{0%,40%{transform:rotate(0)}50%,90%{transform:rotate(180deg)}100%{transform:rotate(360deg)}}
 .mos-page .mos-h-ch.mos-h-await .mos-h-bub{animation:mos-h-bob 2.4s ease-in-out infinite}
 @media (prefers-reduced-motion:reduce){.mos-page .mos-hg{animation:none}}
+.mos-page .mos-st-user{box-shadow:0 0 0 2px #ff7a00 inset}
+.mos-page .mos-st-user .mos-mon{background:color-mix(in srgb,#ff7a00 55%,var(--surface,var(--card)));box-shadow:0 0 8px #ff7a00}
+.mos-page .mos-st-user .mos-tag{color:#ff7a00;border-color:#ff7a00;font-weight:700}
+.mos-page .mos-hand{position:absolute;left:2px;top:2px;font-size:14px;line-height:1;animation:mos-hand 1s ease-in-out infinite;transform-origin:50% 90%}
+@keyframes mos-hand{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg)}}
+.mos-page .mos-h-ch.mos-h-user .mos-h-bub{animation:mos-h-bob .7s ease-in-out infinite}
+.mos-page .mos-askbox{border:1px solid #ff7a00;border-radius:8px;padding:6px 8px;margin:6px 0;display:flex;flex-direction:column;gap:2px;font-size:12px;background:color-mix(in srgb,#ff7a00 8%,transparent)}
+.mos-page .mos-attn{position:relative;display:flex;align-items:center;gap:4px}
+.mos-page .mos-attn-btn{font:inherit;font-size:12px;border:1px solid var(--border);border-radius:999px;padding:3px 10px;background:var(--surface,var(--card));color:var(--muted);cursor:pointer}
+.mos-page .mos-attn-on .mos-attn-btn{color:#fff;background:#ff7a00;border-color:#ff7a00;font-weight:700;animation:mos-attn 1.6s ease-out infinite}
+@keyframes mos-attn{0%{box-shadow:0 0 0 0 color-mix(in srgb,#ff7a00 60%,transparent)}100%{box-shadow:0 0 0 10px transparent}}
+.mos-page .mos-bell{font:inherit;font-size:13px;line-height:1;border:1px solid transparent;border-radius:6px;padding:3px 5px;background:none;cursor:pointer}
+.mos-page .mos-bell:disabled{opacity:.45;cursor:default}
+.mos-page .mos-bell.mos-bell-ask{border-color:#ff7a00}
+.mos-page .mos-attn-list{position:absolute;right:0;top:calc(100% + 4px);z-index:30;min-width:260px;max-width:380px;max-height:320px;overflow:auto;background:var(--surface,var(--card));border:1px solid var(--border);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:6px;display:flex;flex-direction:column;gap:4px}
+.mos-page .mos-attn-list[hidden]{display:none}
+.mos-page .mos-attn-item{font:inherit;text-align:left;border:1px solid var(--border);border-left:3px solid #ff7a00;border-radius:6px;padding:5px 8px;background:none;color:var(--text);cursor:pointer;display:flex;flex-direction:column;gap:1px}
+.mos-page .mos-attn-item span{font-size:11px;color:var(--muted)}
+.mos-page .mos-attn-item:hover,.mos-page .mos-attn-item:focus-visible{background:color-mix(in srgb,#ff7a00 10%,transparent)}
+@media (prefers-reduced-motion:reduce){.mos-page .mos-hand,.mos-page .mos-attn-on .mos-attn-btn{animation:none}}
 .mos-page .mos-st-work svg.mos-ch{animation:mos-type .5s steps(2) infinite}
 .mos-page .mos-bub{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:-6px;max-width:150px;width:max-content;font-size:10px;line-height:1.25;
  background:var(--elevated,var(--card));border:1px solid var(--mos-wk);border-radius:6px;padding:3px 6px;color:var(--text-strong,var(--text));z-index:2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;pointer-events:none}

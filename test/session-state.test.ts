@@ -1,16 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyWaiting, AWAIT_STALE_MS, baseState, isLiveRun, waitSignals, type RunRow, type WaitNode } from "../src/session-state.ts";
+import { applyWaiting, AWAIT_STALE_MS, baseState, isLiveRun, waitSignals, withUserWait, type RunRow, type WaitNode } from "../src/session-state.ts";
 
 const NOW = 1_800_000_000_000;
 
 type Row = RunRow & { key: string; spawnedBy?: string };
 
-/** Reproduit l'ingestion de la page : état de base puis résolution de l'attente sur l'ensemble des lignes. */
-function resolve(rows: Row[], now = NOW): Map<string, WaitNode> {
+/** Reproduit l'ingestion de la page : état de base, attente de l'utilisateur, puis attente des sous-agents. */
+function resolve(rows: Row[], now = NOW, asking: ReadonlySet<string> = new Set()): Map<string, WaitNode> {
   const nodes: WaitNode[] = rows.map((r) => ({
     key: r.key,
-    s: baseState(r),
+    s: withUserWait(baseState(r), asking.has(r.key)),
     by: r.spawnedBy ?? null,
     upd: typeof r.updatedAt === "number" ? r.updatedAt : now,
     sig: waitSignals(r),
@@ -175,6 +175,33 @@ test("liens cycliques ou auto-référents : pas de boucle infinie ni d'attente f
   ]);
   assert.equal(st(m, P), "idle");
   assert.equal(st(m, C1), "idle");
+});
+
+test("attente de l'utilisateur : prioritaire sur travail (ask_user bloque un tour actif), file, échec et pause", () => {
+  for (const row of [{ status: "running", hasActiveRun: true }, { status: "queued" }, { status: "failed" }, { status: "done" }]) {
+    const m = resolve([{ key: P, ...row }], NOW, new Set([P]));
+    assert.equal(st(m, P), "user");
+  }
+  assert.equal(withUserWait("work", false), "work");
+});
+
+test("enfant qui attend l'utilisateur : le parent reste en attente de cet enfant", () => {
+  const m = resolve([
+    { key: P, status: "done", hasActiveSubagentRun: false },
+    { key: C1, spawnedBy: P, status: "done", hasActiveRun: false },
+  ], NOW, new Set([C1]));
+  assert.equal(st(m, C1), "user");
+  assert.equal(st(m, P), "await");
+  assert.deepEqual(m.get(P)!.waitingOn, [C1]);
+});
+
+test("réponse donnée : l'enfant et le parent quittent l'attente", () => {
+  const m = resolve([
+    { key: P, status: "done", hasActiveSubagentRun: false },
+    { key: C1, spawnedBy: P, status: "done", hasActiveRun: false },
+  ]);
+  assert.equal(st(m, C1), "idle");
+  assert.equal(st(m, P), "idle");
 });
 
 test("champs inattendus (types invalides) : ignorés sans planter", () => {
