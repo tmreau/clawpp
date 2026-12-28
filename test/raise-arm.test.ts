@@ -32,3 +32,10 @@ for (const [name, l] of [["personne", look()], ["casque dev", look({ dev: true }
     }
   }
 }
+
+test("halo et main levée : seulement en état « attend ta réponse », assis au bureau", async () => {
+  const { raisesHand } = await import("../src/hotel.ts");
+  assert.equal(raisesHand("user", true), true);
+  assert.equal(raisesHand("user", false), false, "en chemin ou en détente : pas de halo");
+  for (const st of ["work", "wait", "block", "await", "idle"] as const) assert.equal(raisesHand(st, true), false);
+});

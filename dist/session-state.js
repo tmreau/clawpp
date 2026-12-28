@@ -11,6 +11,17 @@
 //
 // Seule une session « idle » peut passer en « await » : un tour qui tourne, en attente de lancement ou en échec garde son état.
 /**
+ * Libellé court d'une carte de la vue liste, pour tenir sur une ligne : « t'attend », « délégué · 2 ».
+ * `full` est le libellé complet de l'état, gardé par la légende, les infobulles, le détail et la vue hôtel.
+ */
+export function cardLabel(st, waitingCount, full) {
+    if (st === "user")
+        return "t'attend";
+    if (st === "await")
+        return waitingCount > 0 ? `délégué · ${waitingCount}` : "délégué";
+    return full;
+}
+/**
  * État final avec l'attente de l'utilisateur : une question ou une approbation en attente l'emporte sur tout
  * (pendant un ask_user ou une approbation, le tour tourne encore : sans ça, la session paraîtrait « au travail »).
  */
