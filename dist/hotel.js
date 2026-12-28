@@ -38,9 +38,18 @@ const FLOOR_KEY = "clawpp:hotel-floor";
 const HAIRS = ["#3b2a20", "#1d1d1d", "#a0622d", "#e0b866", "#6d4c41", "#b8b8b8", "#c0392b", "#2d5bd1"];
 const PANTS = ["#33415c", "#2c3e50", "#4a3b2a", "#5b6170", "#1f2933"];
 const SKINS = ["#f6d2b5", "#ecb78f", "#cf9466", "#9a6141", "#6e4430"];
-const STATE_COLOR = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", idle: "#8a96a3" };
-const STATE_LABEL = { work: "au travail", wait: "en attente", block: "bloquée", idle: "en pause" };
-const BUBBLE = { work: "…", wait: "?", block: "!", idle: "zZ" };
+const STATE_COLOR = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", idle: "#8a96a3" };
+const STATE_LABEL = { work: "au travail", wait: "pas encore démarré", block: "bloquée", await: "en attente", idle: "en pause" };
+const BUBBLE = { work: "…", wait: "?", block: "!", await: "⏳", idle: "zZ" };
+/** Infobulle : sous-agents attendus par une session « await ». */
+const waitNote = (s) => {
+    if (s.s !== "await")
+        return "";
+    const w = s.waitingOn ?? [];
+    if (!w.length)
+        return "\nAttend ses sous-agents";
+    return `\nAttend ${w.slice(0, 4).map((k) => k.split(":")[1] ?? "?").join(", ")}${w.length > 4 ? ` +${w.length - 4}` : ""}`;
+};
 // Îlots : 4 tuiles de large (chaises, 2 bureaux, chaises) × 3 de profondeur.
 const POLES = [
     { idx: 0, ox: 2, oy: 2, director: true, aisle: OFFICE_ROW },
@@ -962,11 +971,12 @@ export function mountHotel(opts) {
             }
         }
         ch.g.classList.toggle("mos-h-work", !!sp && sp.act === "desk" && ch.data.s === "work");
+        ch.g.classList.toggle("mos-h-await", !!sp && sp.act === "desk" && ch.data.s === "await");
         ch.g.classList.toggle("mos-h-play", !!sp && (sp.act === "pingpong" || sp.act === "babyfoot"));
         ch.g.classList.toggle("mos-h-sel", selected === ch.key);
         const where = sp ? (sp.act === "desk" ? "au bureau" : "en détente") : ch.mode === "leave" ? "sort" : "se déplace";
         ch.g.setAttribute("aria-label", `${ch.data.title} — ${ch.data.agentId} · ${STATE_LABEL[ch.data.s]} · ${where}`);
-        ch.g.firstElementChild.textContent = `${ch.data.title}\nPôle ${ch.data.agentId} · ${STATE_LABEL[ch.data.s]} · ${where}${ch.data.by ? `\nInvoquée par ${ch.data.by.split(":")[1] ?? "?"}` : ""}`;
+        ch.g.firstElementChild.textContent = `${ch.data.title}\nPôle ${ch.data.agentId} · ${STATE_LABEL[ch.data.s]} · ${where}${ch.data.by ? `\nInvoquée par ${ch.data.by.split(":")[1] ?? "?"}` : ""}${waitNote(ch.data)}`;
         ch.g.setAttribute("transform", `translate(${sx(ch.pos.x, ch.pos.y).toFixed(1)},${sy(ch.pos.x, ch.pos.y).toFixed(1)})`);
         ch.g.style.opacity = String(ch.alpha);
         ch.g.style.display = ch.floor === viewFloor && ch.ride <= 0 ? "" : "none";
@@ -1076,7 +1086,7 @@ export function mountHotel(opts) {
         instantNext = false;
         selected = u.selected;
         layout = u.layout;
-        const rank = { work: 0, wait: 1, block: 2, idle: 3 };
+        const rank = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
         const want = new Map(u.sessions.map((s) => [s.key, s]));
         // 1. Sorties : sessions masquées (filtre, archivage) ou sans pôle.
         for (const ch of [...chars.values()]) {
