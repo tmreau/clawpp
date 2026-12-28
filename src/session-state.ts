@@ -1,7 +1,7 @@
 // États des sessions (pur, sans DOM ni import) : partagé par la page et par les tests (test/*.test.ts).
 //
 // - work  : un tour tourne (hasActiveRun / status running) ;
-// - wait  : tour en file (status queued) ;
+// - wait  : tour pas encore démarré (status queued / pending / waiting) ;
 // - block : dernier tour en échec, tué, expiré ou interrompu ;
 // - await : aucun tour ne tourne, mais la session attend ses sous-agents (sessions_spawn puis
 //           sessions_yield / agents_wait / événement de complétion) : elle reste à son pôle ;
@@ -9,7 +9,7 @@
 //           voir user-wait.ts) : reste à son pôle, prioritaire sur tous les autres états ;
 // - idle  : rien en cours, la session part en détente.
 //
-// Seule une session « idle » peut passer en « await » : un tour qui tourne, en file ou en échec garde son état.
+// Seule une session « idle » peut passer en « await » : un tour qui tourne, pas encore démarré ou en échec garde son état.
 
 export type St = "work" | "wait" | "block" | "await" | "user" | "idle";
 

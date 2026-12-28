@@ -71,7 +71,7 @@ const HAIRS = ["#3b2a20", "#1d1d1d", "#a0622d", "#e0b866", "#6d4c41", "#b8b8b8",
 const PANTS = ["#33415c", "#2c3e50", "#4a3b2a", "#5b6170", "#1f2933"];
 const SKINS = ["#f6d2b5", "#ecb78f", "#cf9466", "#9a6141", "#6e4430"];
 const STATE_COLOR: Record<HotelState, string> = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", user: "#ff7a00", idle: "#8a96a3" };
-const STATE_LABEL: Record<HotelState, string> = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", user: "attend ta réponse", idle: "en pause" };
+const STATE_LABEL: Record<HotelState, string> = { work: "au travail", wait: "pas encore démarré", block: "bloquée", await: "en attente", user: "attend ta réponse", idle: "en pause" };
 const BUBBLE: Record<HotelState, string> = { work: "…", wait: "?", block: "!", await: "⏳", user: "", idle: "zZ" };
 /** Infobulle : sous-agents attendus par une session « await ». */
 const waitNote = (s: HotelSession) => {
