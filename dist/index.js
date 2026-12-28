@@ -4290,7 +4290,7 @@ import { buildJsonPluginConfigSchema } from "openclaw/plugin-sdk/plugin-entry";
 
 // src/config-schema.ts
 var MAX_POLES_PER_FLOOR = 6;
-var DEFAULT_ATTENTION = { notify: true, sound: true, observerHint: false, questionHint: false };
+var DEFAULT_ATTENTION = { observerHint: false, questionHint: false };
 var poles = {
   type: "integer",
   minimum: 1,
@@ -4344,10 +4344,8 @@ var CONFIG_JSON_SCHEMA = {
     attention: {
       type: "object",
       additionalProperties: false,
-      description: "Agents qui attendent une r\xE9ponse de l'utilisateur (question ask_user, approbation exec ou plugin).",
+      description: "Agents qui attendent une r\xE9ponse de l'utilisateur (question ask_user, approbation exec ou plugin) : ils l\xE8vent la main. Indices suppl\xE9mentaires, d\xE9sactiv\xE9s par d\xE9faut.",
       properties: {
-        notify: { type: "boolean", default: true, description: "Notification navigateur quand un agent commence \xE0 attendre une r\xE9ponse (une par attente, effac\xE9e \xE0 la r\xE9ponse)." },
-        sound: { type: "boolean", default: true, description: "Son dans la page quand la notification navigateur est refus\xE9e ou indisponible." },
         observerHint: { type: "boolean", default: false, description: "Compter aussi l'avis de l'observateur de la Gateway (\xAB waiting-on-user \xBB, \xE9valu\xE9 par un mod\xE8le). D\xE9sactiv\xE9 par d\xE9faut." },
         questionHint: { type: "boolean", default: false, description: "Heuristique : compter une session dont le dernier message de l'agent finit par \xAB ? \xBB. Faux positifs probables. D\xE9sactiv\xE9 par d\xE9faut." }
       }
@@ -4359,8 +4357,6 @@ var bool = (v, d) => typeof v === "boolean" ? v : d;
 function normalizeAttention(raw) {
   const a = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   return {
-    notify: bool(a.notify, DEFAULT_ATTENTION.notify),
-    sound: bool(a.sound, DEFAULT_ATTENTION.sound),
     observerHint: bool(a.observerHint, DEFAULT_ATTENTION.observerHint),
     questionHint: bool(a.questionHint, DEFAULT_ATTENTION.questionHint)
   };
@@ -4398,7 +4394,7 @@ var contract = defineFeatureContract({
   operations: {
     layout: {
       kind: "query",
-      description: "Configuration de l'immeuble Open plan : titre, p\xF4les par \xE9tage, familles d'agents et notifications d'attente.",
+      description: "Configuration de l'immeuble Open plan : titre, p\xF4les par \xE9tage, familles d'agents et indices d'attente de l'utilisateur.",
       input: typebox_exports.Object({}, { additionalProperties: false }),
       output: typebox_exports.Object({
         title: typebox_exports.String({ maxLength: 60 }),
@@ -4413,8 +4409,6 @@ var contract = defineFeatureContract({
           polesPerFloor: Poles
         }, { additionalProperties: false }), { maxItems: 12 }),
         attention: typebox_exports.Object({
-          notify: typebox_exports.Boolean(),
-          sound: typebox_exports.Boolean(),
           observerHint: typebox_exports.Boolean(),
           questionHint: typebox_exports.Boolean()
         }, { additionalProperties: false })

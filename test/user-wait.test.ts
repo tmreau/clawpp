@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HINT_MAX_AGE_MS, NotifyLedger, observerHint, parseApproval, parseQuestion, PendingStore, questionHint, type Pending, type WaitEpisode } from "../src/user-wait.ts";
+import { HINT_MAX_AGE_MS, observerHint, parseApproval, parseQuestion, PendingStore, questionHint } from "../src/user-wait.ts";
 
 const NOW = 1_800_000_000_000;
 const S1 = "agent:dev:dashboard:s1";
@@ -19,9 +19,13 @@ const approval = (id: string, sessionKey: string | null = S2, extra: Record<stri
 const q = (id: string, extra: Record<string, unknown> = {}) => parseQuestion(question(id, extra), NOW)!;
 const a = (id: string, sk: string | null = S2) => parseApproval(approval(id, sk), "exec", NOW)!;
 
-test("parseQuestion : question en attente → demande rattachée à sa session, résumé court", () => {
+test("parseQuestion : question en attente → demande rattachée à sa session, début de la question", () => {
   const p = parseQuestion(question("q1"), NOW);
-  assert.deepEqual(p, { id: "q1", kind: "question", sessionKey: S1, agentId: "dev", createdAtMs: NOW - 1000, expiresAtMs: NOW + 900_000, title: "Branche" });
+  assert.deepEqual(p, { id: "q1", kind: "question", sessionKey: S1, agentId: "dev", createdAtMs: NOW - 1000, expiresAtMs: NOW + 900_000, title: "Quelle branche utiliser ?" });
+  const long = parseQuestion(question("q2", { questions: [{ id: "q", header: "H", question: "x".repeat(300), options: [] }] }), NOW)!;
+  assert.equal(long.title.length, 90);
+  assert.ok(long.title.endsWith("…"));
+  assert.equal(parseQuestion(question("q3", { questions: [{ id: "q", header: "Branche", options: [] }] }), NOW)!.title, "Branche");
 });
 
 test("parseQuestion : statuts résolus ignorés, requesterSessionKey en secours, entrées invalides rejetées", () => {
@@ -32,14 +36,18 @@ test("parseQuestion : statuts résolus ignorés, requesterSessionKey en secours,
   assert.equal(parseQuestion({ id: "x", questions: "?" }, NOW)!.title, "Question");
 });
 
-test("parseApproval : aperçu de commande seulement (jamais la commande complète), session et agent", () => {
+test("parseApproval : type d'approbation seulement (programme, jamais la commande complète ni ses arguments)", () => {
   const p = parseApproval(approval("a1"), "exec", NOW)!;
   assert.equal(p.kind, "exec");
   assert.equal(p.sessionKey, S2);
-  assert.equal(p.title, "exec · rm -rf /tmp/x");
-  assert.ok(!p.title.includes("SECRET"));
+  assert.equal(p.title, "Approbation de commande (rm)");
+  assert.ok(!p.title.includes("SECRET") && !p.title.includes("/tmp"));
+  const argv = parseApproval({ id: "a2", request: { command: "x", commandArgv: ["/usr/bin/git", "push", "--force"] } }, "exec", NOW)!;
+  assert.equal(argv.title, "Approbation de commande (git)");
+  const env = parseApproval({ id: "a3", request: { command: "TOKEN=abc npm publish" } }, "exec", NOW)!;
+  assert.equal(env.title, "Approbation de commande", "affectation de variable en tête : pas de nom de programme");
   const pl = parseApproval({ id: "p1", request: { title: "Publier sur Slack", sessionKey: S1 } }, "plugin", NOW)!;
-  assert.equal(pl.title, "Publier sur Slack");
+  assert.equal(pl.title, "Approbation : Publier sur Slack");
   assert.equal(pl.expiresAtMs, Infinity);
 });
 
@@ -121,41 +129,4 @@ test("questionHint : dernier message de l'agent qui finit par « ? », récent, 
   assert.equal(questionHint(m("Je fusionne ?", NOW - HINT_MAX_AGE_MS - 1), NOW), false);
   assert.equal(questionHint({ ...m("Je fusionne ?"), lastInteractionAt: NOW - 1000 }, NOW), false);
   assert.equal(questionHint({}, NOW), false);
-});
-
-const ep = (sessionKey: string, items: Pending[] = []): WaitEpisode => ({ sessionKey, agentId: null, items, hint: !items.length });
-const cur = (...eps: WaitEpisode[]) => new Map(eps.map((e) => [e.sessionKey, e]));
-
-test("ledger : les attentes déjà présentes au démarrage ne notifient pas (pas de rafale au rechargement)", () => {
-  const l = new NotifyLedger();
-  assert.deepEqual(l.diff(cur(ep(S1, [q("q1")]))).start, []);
-  assert.ok(l.has(S1));
-});
-
-test("ledger : une seule notification par attente, même si d'autres demandes arrivent avant la réponse", () => {
-  const l = new NotifyLedger();
-  l.diff(cur());
-  assert.equal(l.diff(cur(ep(S1, [q("q1")]))).start.length, 1);
-  assert.equal(l.diff(cur(ep(S1, [q("q1"), q("q2")]))).start.length, 0);
-  assert.equal(l.diff(cur(ep(S1, [q("q2")]))).start.length, 0);
-});
-
-test("ledger : la réponse termine l'attente (fermeture), une nouvelle question renotifie", () => {
-  const l = new NotifyLedger();
-  l.diff(cur());
-  l.diff(cur(ep(S1, [q("q1")])));
-  const r = l.diff(cur());
-  assert.deepEqual(r.end, [S1]);
-  assert.equal(l.has(S1), false);
-  assert.equal(l.diff(cur(ep(S1, [q("q3")]))).start.length, 1);
-});
-
-test("ledger : plusieurs sessions indépendantes", () => {
-  const l = new NotifyLedger();
-  l.diff(cur());
-  const r = l.diff(cur(ep(S1, [q("q1")]), ep(S2, [a("a1")])));
-  assert.deepEqual(r.start.map((e) => e.sessionKey).sort(), [S1, S2].sort());
-  const r2 = l.diff(cur(ep(S2, [a("a1")])));
-  assert.deepEqual(r2.end, [S1]);
-  assert.deepEqual(r2.start, []);
 });

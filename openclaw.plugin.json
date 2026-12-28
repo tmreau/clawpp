@@ -83,18 +83,8 @@
       "attention": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Agents qui attendent une réponse de l'utilisateur (question ask_user, approbation exec ou plugin).",
+        "description": "Agents qui attendent une réponse de l'utilisateur (question ask_user, approbation exec ou plugin) : ils lèvent la main. Indices supplémentaires, désactivés par défaut.",
         "properties": {
-          "notify": {
-            "type": "boolean",
-            "default": true,
-            "description": "Notification navigateur quand un agent commence à attendre une réponse (une par attente, effacée à la réponse)."
-          },
-          "sound": {
-            "type": "boolean",
-            "default": true,
-            "description": "Son dans la page quand la notification navigateur est refusée ou indisponible."
-          },
           "observerHint": {
             "type": "boolean",
             "default": false,
@@ -114,9 +104,9 @@
   },
   "controlUi": {
     "navigationIcon": "assets/navigation-icon.svg",
-    "entry": "dist/control-ui/59a56e3667781f413b06441203ed3179529fafdf10fbba34c4f3b0e9f7f20d89/index.js",
+    "entry": "dist/control-ui/70bbaa226ea973ab9f7a2a6ad562ea94dfe13fe7378337518e64ce94179007c7/index.js",
     "styles": [
-      "dist/control-ui/59a56e3667781f413b06441203ed3179529fafdf10fbba34c4f3b0e9f7f20d89/index.css"
+      "dist/control-ui/70bbaa226ea973ab9f7a2a6ad562ea94dfe13fe7378337518e64ce94179007c7/index.css"
     ]
   },
   "contracts": {

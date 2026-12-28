@@ -12,7 +12,7 @@ export const contract = defineFeatureContract({
   operations: {
     layout: {
       kind: "query",
-      description: "Configuration de l'immeuble Open plan : titre, pôles par étage, familles d'agents et notifications d'attente.",
+      description: "Configuration de l'immeuble Open plan : titre, pôles par étage, familles d'agents et indices d'attente de l'utilisateur.",
       input: Type.Object({}, { additionalProperties: false }),
       output: Type.Object({
         title: Type.String({ maxLength: 60 }),
@@ -27,8 +27,6 @@ export const contract = defineFeatureContract({
           polesPerFloor: Poles,
         }, { additionalProperties: false }), { maxItems: 12 }),
         attention: Type.Object({
-          notify: Type.Boolean(),
-          sound: Type.Boolean(),
           observerHint: Type.Boolean(),
           questionHint: Type.Boolean(),
         }, { additionalProperties: false }),

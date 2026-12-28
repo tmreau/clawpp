@@ -1,4 +1,5 @@
-// Sessions qui attendent une réponse de l'utilisateur (pur, sans DOM ni import : partagé par la page et les tests).
+// Sessions qui attendent une réponse de l'utilisateur : elles « lèvent la main » (pur, sans DOM ni import :
+// partagé par la page et les tests).
 //
 // Signaux structurés (fiables) : les demandes en attente de la Gateway.
 // - questions ask_user : `question.list` + événements `question.requested` / `question.resolved` ;
@@ -20,14 +21,22 @@ export type Pending = {
   agentId: string | null;
   createdAtMs: number;
   expiresAtMs: number;
-  /** Résumé court et sûr (en-tête de question, titre d'approbation) ; jamais de réponse ni de secret. */
+  /** Résumé court et sûr (début de la question, type d'approbation) ; jamais de réponse, de commande complète ni de secret. */
   title: string;
 };
 
 const s = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
 const n = (v: unknown, d: number): number => (typeof v === "number" && Number.isFinite(v) ? v : d);
 const obj = (v: unknown): Record<string, unknown> | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null);
-const clip = (t: string, max = 80) => (t.length > max ? t.slice(0, max - 1) + "…" : t);
+const clip = (t: string, max = 90) => (t.length > max ? t.slice(0, max - 1) + "…" : t);
+
+/** Nom du programme d'une commande exec (« git », « npm »…), sans chemin ni argument ; null s'il n'a pas une forme sûre. */
+function programOf(q: Record<string, unknown>): string | null {
+  const argv0 = Array.isArray(q.commandArgv) ? s(q.commandArgv[0]) : null;
+  const first = argv0 ?? s(q.command)?.split(/\s+/)[0] ?? null;
+  const base = first?.split("/").pop() ?? "";
+  return /^[A-Za-z0-9._+-]{1,24}$/.test(base) && !base.includes("=") ? base : null;
+}
 
 /** Question ask_user (QuestionRecord) → demande en attente ; null si elle n'est pas « pending » ou illisible. */
 export function parseQuestion(raw: unknown, now: number): Pending | null {
@@ -36,8 +45,8 @@ export function parseQuestion(raw: unknown, now: number): Pending | null {
   if (!r || !id || (r.status !== undefined && r.status !== "pending")) return null;
   const qs = Array.isArray(r.questions) ? r.questions.map(obj).filter(Boolean) as Record<string, unknown>[] : [];
   const first = qs[0];
-  // En-tête court en priorité ; le texte de la question ensuite (jamais les réponses ni les champs secrets).
-  const title = s(first?.header) ?? s(first?.question) ?? s(obj(r.requiredAction)?.reason) ?? "Question";
+  // Début de la question (sinon son en-tête, ou la raison d'une étape manuelle) ; jamais les réponses ni les champs secrets.
+  const title = s(first?.question) ?? s(first?.header) ?? s(obj(r.requiredAction)?.reason) ?? "Question";
   return {
     id,
     kind: "question",
@@ -55,8 +64,9 @@ export function parseApproval(raw: unknown, kind: "exec" | "plugin", now: number
   const id = s(r?.id);
   if (!r || !id) return null;
   const q = obj(r.request) ?? {};
-  // Pas la commande complète : seulement son aperçu, ou le titre de l'approbation plugin.
-  const title = kind === "plugin" ? s(q.title) ?? "Approbation" : `exec · ${s(q.commandPreview) ?? s(q.command) ?? "commande"}`;
+  // Type d'approbation seulement : jamais la commande complète (arguments, chemins, secrets possibles).
+  // Exec : nom du programme (premier mot, sans chemin) ; plugin : titre de la demande, prévu pour être affiché.
+  const title = kind === "plugin" ? `Approbation : ${s(q.title) ?? "plugin"}` : `Approbation de commande${programOf(q) ? ` (${programOf(q)})` : ""}`;
   return {
     id,
     kind,
@@ -180,42 +190,4 @@ export function questionHint(row: HintRow, now: number): boolean {
   if (after > at + 1000) return false;
   const tail = text.replace(/[\s*_`)\]"'»”.!…\p{Extended_Pictographic}\uFE0F\u200D]+$/gu, "");
   return tail.endsWith("?") || tail.endsWith("？");
-}
-
-// ---------- Notifications : une par attente ----------
-
-/** Attente d'une session : début de l'épisode et demandes en cours. */
-export type WaitEpisode = { sessionKey: string; agentId: string | null; items: readonly Pending[]; hint: boolean };
-
-/**
- * Registre des notifications. Une attente (épisode) = une session qui passe de « rien à répondre » à
- * « au moins une demande » ; elle se termine quand la dernière demande est résolue. Une seule notification
- * par épisode, même si d'autres demandes arrivent avant la réponse.
- */
-export class NotifyLedger {
-  private active = new Set<string>();
-  private primed = false;
-
-  /**
-   * Compare l'état courant aux épisodes connus.
-   * - start : épisodes nouveaux à notifier ;
-   * - end : épisodes terminés (fermer la notification) ;
-   * Au premier appel (`prime`), les attentes déjà présentes sont enregistrées sans notifier : recharger la page
-   * ne renvoie pas d'anciennes notifications.
-   */
-  diff(current: ReadonlyMap<string, WaitEpisode>): { start: WaitEpisode[]; end: string[] } {
-    const start: WaitEpisode[] = [];
-    const end: string[] = [];
-    for (const k of this.active) if (!current.has(k)) end.push(k);
-    for (const k of end) this.active.delete(k);
-    for (const [k, ep] of current) {
-      if (this.active.has(k)) continue;
-      this.active.add(k);
-      if (this.primed) start.push(ep);
-    }
-    this.primed = true;
-    return { start, end };
-  }
-
-  has(sessionKey: string): boolean { return this.active.has(sessionKey); }
 }

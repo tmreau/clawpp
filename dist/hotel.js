@@ -40,9 +40,15 @@ const PANTS = ["#33415c", "#2c3e50", "#4a3b2a", "#5b6170", "#1f2933"];
 const SKINS = ["#f6d2b5", "#ecb78f", "#cf9466", "#9a6141", "#6e4430"];
 const STATE_COLOR = { work: "#2fbf71", wait: "#f0b429", block: "#e5484d", await: "#5b8def", user: "#ff7a00", idle: "#8a96a3" };
 const STATE_LABEL = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", user: "attend ta réponse", idle: "en pause" };
-const BUBBLE = { work: "…", wait: "?", block: "!", await: "⏳", user: "✋", idle: "zZ" };
+const BUBBLE = { work: "…", wait: "?", block: "!", await: "⏳", user: "", idle: "zZ" };
 /** Infobulle : sous-agents attendus par une session « await ». */
 const waitNote = (s) => {
+    if (s.s === "user") {
+        const a = s.asks ?? [];
+        if (!a.length)
+            return "\n✋ Lève la main (indice non confirmé par la Gateway)";
+        return a.slice(0, 3).map((x) => `\n✋ ${x.kind === "question" ? "Question : " : ""}${x.title}`).join("") + (a.length > 3 ? `\n+${a.length - 3} autres` : "") + "\nClic : détail, puis « Répondre dans la session »";
+    }
     if (s.s !== "await")
         return "";
     const w = s.waitingOn ?? [];
@@ -288,13 +294,13 @@ const ROBOT_B = ["......A......", "....GGGGG....", "...GGGGGGG...", "..GGGGGGGGG
 const NECK = ".....SSS.....";
 const TORSO_F = ["...BBCTCBB...", "..BBBBTBBBB..", ".ABBBBTBBBBA.", ".ABBBBTBBBBA.", ".ABBBBBBBBBA.", ".ABBBBBBBBBA.", ".hBBBBBBBBBh."];
 const TORSO_B = ["...BBBBBBB...", "..BBBBBBBBB..", ".ABBBBBBBBBA.", ".ABBBBBBBBBA.", ".ABBBBBBBBBA.", ".ABBBBBBBBBA.", ".hBBBBBBBBBh."];
-const LEGS = {
+export const LEGS = {
     stand: ["..PPPPPPPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..KKKK.KKKK.."],
     w1: ["..PPPPPPPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..KKKK.PPPP..", ".......KKKK.."],
     w2: ["..PPPPPPPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.PPPP..", "..PPPP.KKKK..", "..KKKK......."],
     sit: ["..PPPPPPPPP..", "..PPPPPPPPP..", "..KKKK.KKKK.."],
 };
-function avatarRows(look, view, pose) {
+export function avatarRows(look, view, pose) {
     let head;
     if (look.robot)
         head = view === "f" ? ROBOT_F : ROBOT_B;
@@ -323,6 +329,25 @@ function avatarRows(look, view, pose) {
         });
     }
     return [...head, NECK, ...(view === "f" ? TORSO_F : TORSO_B), ...LEGS[pose]];
+}
+/**
+ * Main levée (état « user ») : le bras droit quitte le flanc, remonte le long de la tête et la main s'ouvre
+ * au-dessus. Deux images (frame 0 / 1) : la main penche d'un pixel, pour un léger signe animé en CSS.
+ * Gabarit : tête (n lignes), cou, torse (7 lignes, bras en colonnes 1 et 11), jambes.
+ */
+export function raiseArm(rows, legs, frame) {
+    const g = rows.map((r) => r.padEnd(13, ".").split(""));
+    const torso = g.length - legs - 7; // première ligne du torse
+    for (let y = torso + 2; y < torso + 7; y++)
+        g[y][11] = "."; // plus de bras pendant à droite
+    g[torso][11] = "A";
+    g[torso + 1][11] = "A"; // épaule
+    for (let y = 4; y < torso; y++)
+        g[y][12] = "A"; // bras levé, le long de la tête et du cou
+    const hand = frame === 0 ? [[1, 11], [1, 12], [2, 11], [2, 12], [3, 12]] : [[1, 12], [2, 11], [2, 12], [3, 11], [3, 12], [0, 12]];
+    for (const [y, x] of hand)
+        g[y][x] = "h";
+    return g.map((r) => r.join(""));
 }
 function drawAvatar(rows, pal, flip) {
     const h = rows.length, w = 13;
@@ -939,7 +964,9 @@ export function mountHotel(opts) {
         const pose = sp?.pose === "sit" ? "sit" : walking ? (Math.floor(ch.stepT * 7) % 2 ? "w1" : "w2") : "stand";
         const { view, flip } = viewOf(ch.dir);
         const L = ch.look;
-        const key = `${view}${flip ? 1 : 0}${pose}${L.shirt}${L.robot}${L.dev}${L.suit}`;
+        // Main levée seulement au bureau (assis) : en chemin, le personnage marche normalement.
+        const raised = ch.data.s === "user" && !!sp && sp.act === "desk";
+        const key = `${view}${flip ? 1 : 0}${pose}${L.shirt}${L.robot}${L.dev}${L.suit}${raised ? "R" : ""}`;
         if (key !== ch.spriteKey) {
             ch.spriteKey = key;
             const pal = L.robot
@@ -949,14 +976,23 @@ export function mountHotel(opts) {
                     B: L.shirt, A: shade(L.shirt, 0.86), C: L.suit ? "#ffffff" : shade(L.shirt, 0.86), T: L.suit ? "#e3b341" : L.shirt,
                     P: L.pants, K: "#2a2420",
                 };
-            ch.body.replaceChildren(drawAvatar(avatarRows(L, view, pose), pal, flip));
+            const rows = avatarRows(L, view, pose);
+            if (raised) {
+                // Deux images superposées, alternées en CSS (signe de la main) ; une seule si l'animation est réduite.
+                const a = drawAvatar(raiseArm(rows, LEGS[pose].length, 0), pal, flip), b = drawAvatar(raiseArm(rows, LEGS[pose].length, 1), pal, flip);
+                a.classList.add("mos-h-fa");
+                b.classList.add("mos-h-fb");
+                ch.body.replaceChildren(a, b);
+            }
+            else
+                ch.body.replaceChildren(drawAvatar(rows, pal, flip));
         }
         const lift = sp ? sp.lift : 0;
         ch.body.setAttribute("transform", `translate(0,${-lift})`);
         const rows = pose === "sit" ? 22 : 25;
         const top = -(rows + 1) * PX - lift - 5;
         // Bulle : note d'arrivée, état au bureau, rien en détente (l'activité suffit).
-        const label = ch.note ?? (sp?.act === "desk" ? BUBBLE[ch.data.s] : null);
+        const label = ch.note ?? (sp?.act === "desk" ? BUBBLE[ch.data.s] || null : null);
         const bk = `${label}|${ch.data.s}|${top}`;
         if (ch.bubble.dataset.k !== bk) {
             ch.bubble.dataset.k = bk;

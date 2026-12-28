@@ -6,7 +6,7 @@ import { computeLayout, floorName } from "./layout.js";
 import { DEFAULT_CONFIG, normalizeConfig } from "./config-schema.js";
 import { applyWaiting, baseState, waitSignals, withUserWait } from "./session-state.js";
 import { observerHint, questionHint } from "./user-wait.js";
-import { createUserWatch } from "./user-watch.js";
+import { createPendingWatch } from "./pending-watch.js";
 const PLUGIN_ID = "clawpp";
 const PAGE_ID = "open-plan";
 const LABEL = "Open plan";
@@ -21,8 +21,10 @@ const LBL = { work: "au travail", wait: "en file", block: "bloquée", await: "en
 const ORD = { user: 0, work: 1, await: 2, wait: 3, block: 4, idle: 5 };
 /** Tâches actives : la session reste à son pôle et ses liens d'invocation restent « en direct ». */
 const ACTIVE = new Set(["work", "wait", "await", "user"]);
-const ASK_KIND = { question: "question", exec: "approbation exec", plugin: "approbation" };
+const ASK_KIND = { question: "question", exec: "approbation", plugin: "approbation" };
 const plural = (n, w) => `${n} ${w}${n > 1 ? "s" : ""}`;
+/** Ce que demande une session qui lève la main : début de la question, ou type d'approbation (jamais de commande complète). */
+const askLine = (a) => (a.kind === "question" ? `Question : ${a.title}` : a.title);
 /** Libellé détaillé : « en attente · 2 sous-agents ». */
 const stateLabel = (s) => LBL[s.s]
     + (s.s === "await" && s.waitingOn.length ? ` · ${plural(s.waitingOn.length, "sous-agent")}` : "")
@@ -56,8 +58,22 @@ function sv(tag, attrs = {}) {
         e.setAttribute(k, v);
     return e;
 }
-function sprite(kind, seed, small) {
-    const svg = sv("svg", { viewBox: "0 0 12 12", class: "mos-ch", "shape-rendering": "crispEdges", "aria-hidden": "true" });
+/**
+ * Main levée (état « user ») : la main droite quitte le flanc et monte au-dessus de la tête (bras le long du
+ * visage, main de 2 × 2 en haut à droite). Fonctionne pour la personne et le robot (même gabarit 12 × 12).
+ */
+function raiseHand(rows, kind) {
+    const skin = kind === "r" ? "G" : "S", sleeve = kind === "r" ? "G" : "B";
+    const g = rows.map((r) => r.split(""));
+    g[8][10] = "."; // la main ne pend plus le long du corps
+    for (let y = 2; y <= 7; y++)
+        g[y][11] = sleeve; // bras levé, le long de la tête
+    for (const [y, x] of [[0, 10], [0, 11], [1, 10], [1, 11]])
+        g[y][x] = skin; // main ouverte
+    return g.map((r) => r.join(""));
+}
+function sprite(kind, seed, small, raised = false) {
+    const svg = sv("svg", { viewBox: "0 0 12 12", class: "mos-ch" + (raised ? " mos-raised" : ""), "shape-rendering": "crispEdges", "aria-hidden": "true" });
     if (small) {
         svg.style.width = "24px";
         svg.style.height = "28px";
@@ -68,7 +84,7 @@ function sprite(kind, seed, small) {
     const pal = kind === "r"
         ? { G: "#9aa7b5", V: "#38e0ff", A: "#ff6b6b" }
         : { H: HAIRS[h % HAIRS.length], S: "#f1c9a5", E: "#2b2b2b", B: SHIRTS[(h >> 3) % SHIRTS.length], L: "#3a4352" };
-    SPR[kind].forEach((row, y) => {
+    (raised ? raiseHand(SPR[kind], kind) : SPR[kind]).forEach((row, y) => {
         let x = 0;
         while (x < row.length) {
             const c = row[x];
@@ -166,7 +182,7 @@ const cssEsc = (x) => (typeof window.CSS?.escape === "function" ? window.CSS.esc
 function agentInfo(a) {
     return { id: a.id, name: a.identity?.name || a.name || a.id, emoji: a.identity?.emoji || "" };
 }
-function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
+function mountOpenPlan(container, host, signal, initiallyPresented) {
     const uid = `mos${Math.random().toString(36).slice(2, 8)}`;
     const reduceMq = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     let RM = !!reduceMq?.matches;
@@ -184,6 +200,8 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
     };
     let seen = null;
     let disposed = false;
+    // Questions et approbations en attente : font lever la main aux agents concernés.
+    const watch = createPendingWatch(host, signal);
     const fresh = new Map();
     const flash = [];
     // ---------- Squelette ----------
@@ -256,38 +274,6 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
     const mWk = metric("au travail", "mos-m-wk");
     const mBl = metric("bloquées", "mos-m-bk");
     const mD1 = metric("actives sur 24 h");
-    // Agents qui attendent une réponse de l'utilisateur : compteur cliquable (liste) + cloche (notifications).
-    const attn = el("div", "mos-attn");
-    const attnBtn = el("button", "mos-attn-btn");
-    attnBtn.type = "button";
-    attnBtn.setAttribute("aria-haspopup", "true");
-    attnBtn.setAttribute("aria-expanded", "false");
-    const attnList = el("div", "mos-attn-list");
-    attnList.id = `${PLUGIN_ID}-attn-list`;
-    attnList.hidden = true;
-    attnBtn.setAttribute("aria-controls", attnList.id);
-    attnBtn.addEventListener("click", () => {
-        attnList.hidden = !attnList.hidden;
-        attnBtn.setAttribute("aria-expanded", String(!attnList.hidden));
-    });
-    attnList.addEventListener("keydown", (e) => { if (e.key === "Escape") {
-        attnList.hidden = true;
-        attnBtn.setAttribute("aria-expanded", "false");
-        attnBtn.focus();
-    } });
-    const bell = el("button", "mos-bell");
-    bell.type = "button";
-    bell.addEventListener("click", () => {
-        const w = watch.snapshot();
-        if (w.permission === "default" && !w.prefs.muted)
-            void watch.requestPermission();
-        else
-            watch.setPrefs({ muted: !w.prefs.muted });
-    });
-    const soundBtn = el("button", "mos-bell mos-sound");
-    soundBtn.type = "button";
-    soundBtn.addEventListener("click", () => watch.setPrefs({ soundOff: !watch.snapshot().prefs.soundOff }));
-    attn.append(attnBtn, bell, soundBtn, attnList);
     // Légende : repliée par défaut, ouverte ou fermée au choix (mémorisé).
     const dot = (color, label) => {
         const sp = el("span");
@@ -312,7 +298,7 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
     legendSum.setAttribute("aria-controls", legendBody.id);
     const group = (title, ...items) => { const g = el("div", "mos-legend-g"); g.append(el("b", null, title), ...items); return g; };
     legendBox.append(legendBody, legendSum);
-    legendBody.append(group("États", dot("var(--ok)", "au travail"), dot("#ff7a00", "attend ta réponse ✋"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "en file"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")), group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")), group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")));
+    legendBody.append(group("États", dot("var(--ok)", "au travail"), dot("#ff7a00", "lève la main ✋ : attend ta réponse"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "en file"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")), group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")), group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")));
     const LEGEND_KEY = `${PLUGIN_ID}:legend-open`;
     const setLegend = (open) => {
         legendBody.hidden = !open;
@@ -333,7 +319,7 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
         }
         catch { /* idem */ }
     });
-    statsBar.append(metrics, attn, legendBox);
+    statsBar.append(metrics, legendBox);
     const flashBox = el("div", "mos-flashbox");
     flashBox.setAttribute("aria-live", "polite");
     top.append(titleBar, statsBar, flashBox);
@@ -442,7 +428,6 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
                 return;
             const relist = next.attention.questionHint !== cfg.attention.questionHint;
             cfg = next;
-            watch.setConfig(cfg.attention);
             // L'heuristique « ? » a besoin du dernier message de l'agent : on rouvre l'observateur avec ou sans.
             if (relist)
                 openSub();
@@ -463,13 +448,12 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
         state.sessions = rows.filter((r) => !r.archived && !r.isDock).map(norm);
         // Indices optionnels d'attente de l'utilisateur (désactivés par défaut), sur des sessions sans tour en cours.
         const at = cfg.attention;
-        const hints = new Map();
+        const hints = new Set();
         for (const d of state.sessions) {
             if (d.base === "idle" && ((at.observerHint && d.hintObserver) || (at.questionHint && d.hintQuestion)))
-                hints.set(d.key, d.agentId);
+                hints.add(d.key);
         }
-        watch.setHints(hints);
-        // Demandes en attente de réponse (questions ask_user, approbations) : état « user », prioritaire.
+        // Demandes en attente de réponse (questions ask_user, approbations) : état « user » (main levée), prioritaire.
         const asks = watch.snapshot().bySession;
         for (const d of state.sessions) {
             d.asks = asks.get(d.key) ?? [];
@@ -522,15 +506,9 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
     openSub();
     // Demandes en attente qui changent (question posée, répondue, approbation…) : on recalcule les états.
     // Reporté d'une tâche : ingest() publie lui-même les indices au guetteur, sans réentrance.
-    let watchQueued = false;
-    const offWatch = watch.subscribe(() => {
-        if (watchQueued)
-            return;
-        watchQueued = true;
-        queueMicrotask(() => { watchQueued = false; if (signal.aborted)
-            return; if (lastRows)
-            ingest(lastRows); render(); });
-    });
+    const offWatch = watch.subscribe(() => { if (signal.aborted)
+        return; if (lastRows)
+        ingest(lastRows); render(); });
     let refreshing = false;
     async function refreshAll() {
         if (refreshing || signal.aborted || !sub)
@@ -661,49 +639,6 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
         return r;
     }
     function select(k) { state.sel = k; render(); }
-    /** Compteur « t'attendent », liste des attentes (clic : ouvrir la session) et état des notifications. */
-    function renderAttn() {
-        const w = watch.snapshot();
-        const eps = w.episodes;
-        attn.classList.toggle("mos-attn-on", eps.length > 0);
-        attnBtn.textContent = `✋ ${eps.length}`;
-        attnBtn.append(el("span", null, eps.length > 1 ? " t'attendent" : " t'attend"));
-        const miss = [...w.unavailable].map((k) => (k === "question" ? "questions" : `approbations ${k}`));
-        attnBtn.title = (eps.length ? `${plural(eps.length, "agent")} attend${eps.length > 1 ? "ent" : ""} ta réponse` : "Aucun agent n'attend ta réponse")
-            + (miss.length ? `\nIllisibles avec tes droits : ${miss.join(", ")}` : "");
-        attnList.replaceChildren();
-        if (!eps.length)
-            attnList.append(el("div", "mos-empty", "Aucune question ni approbation en attente."));
-        for (const ep of eps) {
-            const b = el("button", "mos-attn-item");
-            b.type = "button";
-            const d = byKey(ep.sessionKey);
-            const who = state.agents.find((a) => a.id === ep.agentId)?.name ?? ep.agentId ?? "?";
-            const first = ep.items[0];
-            b.append(el("b", null, `${who}${d ? " · " + d.title : ""}`), el("span", null, first ? `${ASK_KIND[first.kind]} : ${first.title}${ep.items.length > 1 ? ` (+${ep.items.length - 1})` : ""} · ${ago(first.createdAtMs)}` : "indice non confirmé par la Gateway"));
-            b.addEventListener("click", () => { attnList.hidden = true; attnBtn.setAttribute("aria-expanded", "false"); watch.open(ep); });
-            attnList.append(b);
-        }
-        if (miss.length)
-            attnList.append(el("div", "mos-more", `Illisibles avec tes droits : ${miss.join(", ")}`));
-        // Cloche : permission du navigateur et sourdine locale ; haut-parleur : son de repli.
-        const off = !w.config.notify;
-        bell.disabled = off;
-        bell.textContent = off || w.prefs.muted ? "🔕" : "🔔";
-        bell.classList.toggle("mos-bell-ask", !off && !w.prefs.muted && w.permission === "default");
-        bell.title = off ? "Notifications désactivées dans la configuration du plugin (attention.notify)"
-            : w.prefs.muted ? "Notifications coupées dans ce navigateur — cliquer pour les réactiver"
-                : w.permission === "default" ? "Cliquer pour autoriser les notifications du navigateur"
-                    : w.permission === "granted" ? "Notifications navigateur actives — cliquer pour les couper ici"
-                        : `Notifications navigateur ${w.permission === "denied" ? "refusées" : "indisponibles"} : repli sur le bandeau, le compteur et le son — cliquer pour couper`;
-        bell.setAttribute("aria-label", bell.title);
-        const soundOff = !w.config.sound || w.prefs.soundOff;
-        soundBtn.disabled = off || !w.config.sound;
-        soundBtn.textContent = soundOff ? "🔇" : "🔊";
-        soundBtn.title = !w.config.sound ? "Son désactivé dans la configuration du plugin (attention.sound)"
-            : `Son de repli (quand la notification navigateur n'est pas possible) : ${soundOff ? "coupé" : "actif"} — cliquer pour basculer`;
-        soundBtn.setAttribute("aria-label", soundBtn.title);
-    }
     function render() {
         if (signal.aborted)
             return;
@@ -767,7 +702,6 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
         mWk.textContent = String(wk);
         mBl.textContent = String(bl);
         mD1.textContent = String(d1);
-        renderAttn();
         live.className = "mos-live" + (state.err ? " mos-err" : !state.loaded ? " mos-wait" : "");
         if (!state.loaded) {
             freshLine.textContent = state.err ? "Chargement impossible" : "Chargement…";
@@ -840,19 +774,17 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
                 d.setAttribute("aria-label", `${s.title} — ${stateLabel(s)} (${RL[s.role]})`);
                 d.title = `${s.title}\n${stateLabel(s)} · ${RL[s.role]}${s.owner ? " · " + s.owner : ""}${s.by ? "\nInvoquée par " + shortK(s.by) : ""}`
                     + (s.s === "await" ? `\nAttend ${s.waitingOn.length ? s.waitingOn.slice(0, 4).map(shortK).join(", ") + (s.waitingOn.length > 4 ? "…" : "") : "ses sous-agents"}` : "")
-                    + (s.s === "user" ? (s.asks.length ? s.asks.slice(0, 3).map((a) => `\n✋ ${ASK_KIND[a.kind]} : ${a.title}`).join("") : "\n✋ indice (non confirmé par la Gateway)") : "")
+                    + (s.s === "user" ? (s.asks.length ? s.asks.slice(0, 3).map((a) => `\n✋ ${askLine(a)}`).join("") + (s.asks.length > 3 ? `\n+${s.asks.length - 3} autres` : "") : "\n✋ indice (non confirmé par la Gateway)") : "")
                     + `\nMis à jour ${ago(s.upd)}`;
                 if (s.s === "work" && s.head)
                     d.append(el("div", "mos-bub", s.head));
                 const sc = el("div", "mos-scene");
-                sc.append(sprite(s.role === "cron" ? "r" : "p", s.role === "main" ? (s.owner ?? s.key) : s.key, s.role === "sub"));
+                sc.append(sprite(s.role === "cron" ? "r" : "p", s.role === "main" ? (s.owner ?? s.key) : s.key, s.role === "sub", s.s === "user"));
                 sc.append(el("div", "mos-mon"), el("div", "mos-tbl"));
                 if (s.s === "idle")
                     sc.append(el("span", "mos-cup", "☕"));
                 if (s.s === "await")
                     sc.append(el("span", "mos-hg", "⏳"));
-                if (s.s === "user")
-                    sc.append(el("span", "mos-hand", "✋"));
                 d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", stateLabel(s) + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
                 d.addEventListener("click", () => select(s.key));
                 desks.append(d);
@@ -1037,13 +969,26 @@ function mountOpenPlan(container, host, signal, initiallyPresented, watch) {
         if (s.s === "user") {
             // Demandes en attente : résumé sûr (en-tête de question, titre d'approbation), jamais les réponses.
             const box = el("div", "mos-askbox");
-            box.append(el("b", null, "✋ Attend ta réponse"));
+            box.append(el("b", null, "✋ Lève la main : attend ta réponse"));
             if (!s.asks.length)
                 box.append(el("div", null, "Indice optionnel (observateur ou « ? »), non confirmé par la Gateway."));
             for (const a of s.asks.slice(0, 5))
-                box.append(el("div", null, `${ASK_KIND[a.kind]} · ${a.title} · ${ago(a.createdAtMs)}`));
+                box.append(el("div", null, `${askLine(a)} · ${ago(a.createdAtMs)}`));
             if (s.asks.length > 5)
                 box.append(el("div", null, `+${s.asks.length - 5} autres`));
+            // Répondre se fait dans la session (carte de question ou d'approbation de l'hôte) : clawpp ne répond jamais lui-même.
+            const answer = el("button", "mos-primary", "Répondre dans la session");
+            answer.type = "button";
+            answer.addEventListener("click", () => {
+                try {
+                    host.sessions.open({ sessionKey: s.key, agentId: s.agentId });
+                }
+                catch (e) {
+                    answer.textContent = "Ouverture impossible";
+                    answer.title = e instanceof Error ? e.message : String(e);
+                }
+            });
+            box.append(answer);
             aside.append(box);
         }
         const kids = state.sessions.filter((x) => x.by === s.key);
@@ -1186,19 +1131,10 @@ export default defineControlUiPlugin({
         let disposeNav = null;
         let disposeIcon = () => { };
         let cfgTitle = "";
-        let baseLabel = "";
-        // Guetteur des agents qui attendent l'utilisateur : actif tant que le Control UI est ouvert (notifications).
-        const watch = createUserWatch(host, (id) => {
-            const a = id ? host.agents.rows.find((r) => r.id === id) : undefined;
-            return a ? agentInfo(a).name : id ?? "Un agent";
-        });
         const syncNav = () => {
             if (host.signal.aborted)
                 return;
-            baseLabel = corpTitle(cfgTitle, host) ?? (baseLabel || LABEL);
-            // Badge dans la barre latérale (l'hôte n'en propose pas) : nombre d'agents qui attendent une réponse.
-            const waiting = watch.snapshot().episodes.length;
-            const label = baseLabel + (waiting ? ` ✋${waiting}` : "");
+            const label = corpTitle(cfgTitle, host) ?? navLabel ?? LABEL;
             if (label === navLabel && disposeNav)
                 return;
             navLabel = label || LABEL;
@@ -1209,27 +1145,24 @@ export default defineControlUiPlugin({
         };
         syncNav();
         const unsub = host.subscribe(syncNav);
-        const unwatch = watch.subscribe(syncNav);
         const client = createFeatureClient({ pluginId: PLUGIN_ID, operations: { layout: { kind: "query" } } }, host);
         const loadTitle = async () => {
             try {
-                const c = normalizeConfig(await client.invoke("layout", {}));
-                cfgTitle = c.title;
-                watch.setConfig(c.attention);
+                cfgTitle = normalizeConfig(await client.invoke("layout", {})).title;
                 syncNav();
             }
-            catch { /* config indisponible : titre et réglages par défaut */ }
+            catch { /* config indisponible : titre par défaut */ }
         };
         void loadTitle();
         void host.agents.refresh().then(syncNav, () => { });
         const timer = setInterval(() => { if (!document.hidden)
             void loadTitle(); }, CONFIG_REFRESH_MS);
-        host.signal.addEventListener("abort", () => { clearInterval(timer); unsub(); unwatch(); disposeIcon(); }, { once: true });
+        host.signal.addEventListener("abort", () => { clearInterval(timer); unsub(); disposeIcon(); }, { once: true });
         host.ui.registerPage({
             id: PAGE_ID,
             label: LABEL,
             mount(container, context) {
-                const view = mountOpenPlan(container, context.host, context.signal, context.presented, watch);
+                const view = mountOpenPlan(container, context.host, context.signal, context.presented);
                 if (!context.presented)
                     view.setPresented(false);
                 const onAbort = () => view.dispose();

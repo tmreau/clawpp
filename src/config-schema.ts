@@ -28,22 +28,18 @@ export type OpenPlanConfig = {
   openPlanLabel: string;
   /** Familles d'agents, une par étage (ou plus si elle déborde), dans l'ordre des étages. */
   families: FamilyConfig[];
-  /** Sessions qui attendent une réponse de l'utilisateur : notifications et indices optionnels. */
+  /** Sessions qui attendent une réponse de l'utilisateur (elles lèvent la main) : indices optionnels. */
   attention: AttentionConfig;
 };
 
 export type AttentionConfig = {
-  /** Notifications navigateur (Web Notifications) quand un agent commence à attendre une réponse. */
-  notify: boolean;
-  /** Son dans la page quand la notification navigateur n'est pas possible (refusée, non prise en charge). */
-  sound: boolean;
   /** Indice : l'observateur de la Gateway (évaluation par un modèle) classe la session « waiting-on-user ». */
   observerHint: boolean;
   /** Heuristique : le dernier message de l'agent finit par « ? ». Faux positifs probables. */
   questionHint: boolean;
 };
 
-export const DEFAULT_ATTENTION: AttentionConfig = { notify: true, sound: true, observerHint: false, questionHint: false };
+export const DEFAULT_ATTENTION: AttentionConfig = { observerHint: false, questionHint: false };
 
 const poles = {
   type: "integer",
@@ -100,10 +96,8 @@ export const CONFIG_JSON_SCHEMA = {
     attention: {
       type: "object",
       additionalProperties: false,
-      description: "Agents qui attendent une réponse de l'utilisateur (question ask_user, approbation exec ou plugin).",
+      description: "Agents qui attendent une réponse de l'utilisateur (question ask_user, approbation exec ou plugin) : ils lèvent la main. Indices supplémentaires, désactivés par défaut.",
       properties: {
-        notify: { type: "boolean", default: true, description: "Notification navigateur quand un agent commence à attendre une réponse (une par attente, effacée à la réponse)." },
-        sound: { type: "boolean", default: true, description: "Son dans la page quand la notification navigateur est refusée ou indisponible." },
         observerHint: { type: "boolean", default: false, description: "Compter aussi l'avis de l'observateur de la Gateway (« waiting-on-user », évalué par un modèle). Désactivé par défaut." },
         questionHint: { type: "boolean", default: false, description: "Heuristique : compter une session dont le dernier message de l'agent finit par « ? ». Faux positifs probables. Désactivé par défaut." },
       },
@@ -118,8 +112,6 @@ const bool = (v: unknown, d: boolean) => (typeof v === "boolean" ? v : d);
 export function normalizeAttention(raw: unknown): AttentionConfig {
   const a = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>;
   return {
-    notify: bool(a.notify, DEFAULT_ATTENTION.notify),
-    sound: bool(a.sound, DEFAULT_ATTENTION.sound),
     observerHint: bool(a.observerHint, DEFAULT_ATTENTION.observerHint),
     questionHint: bool(a.questionHint, DEFAULT_ATTENTION.questionHint),
   };
