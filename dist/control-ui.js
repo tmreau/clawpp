@@ -7,6 +7,7 @@ import { DEFAULT_CONFIG, normalizeConfig } from "./config-schema.js";
 import { applyWaiting, baseState, waitSignals, withUserWait } from "./session-state.js";
 import { observerHint, questionHint } from "./user-wait.js";
 import { createPendingWatch } from "./pending-watch.js";
+import { labelWidth, linkLabel } from "./link-label.js";
 const PLUGIN_ID = "clawpp";
 const PAGE_ID = "open-plan";
 const LABEL = "Open plan";
@@ -833,6 +834,51 @@ function mountOpenPlan(container, host, signal, initiallyPresented) {
         const b = fwrap.getBoundingClientRect();
         return { x: r.left - b.left + r.width / 2, y: r.top - b.top + r.height / 2, desk: isDesk };
     }
+    // Étiquettes des flèches : seulement au survol (souris) ou après un tap (tactile), jamais en permanence.
+    // Survol mémorisé hors du DOM : drawLinks réécrit les classes des flèches à chaque rendu.
+    let hoverLink = null;
+    let tapLink = null;
+    let tapTimer = null;
+    let lastPointer = "mouse";
+    const markLinks = () => links.querySelectorAll("g.mos-lk").forEach((g) => {
+        g.classList.toggle("mos-hover", g.id === hoverLink);
+        g.classList.toggle("mos-tap", g.id === tapLink);
+    });
+    /** Zone de survol : tracé transparent épais, qui ne capte le pointeur que sur le trait (pointer-events: stroke). */
+    function wireHit(g, hit) {
+        hit.addEventListener("pointerdown", (ev) => { lastPointer = ev.pointerType || "mouse"; });
+        hit.addEventListener("pointerenter", (ev) => {
+            if (ev.pointerType === "touch")
+                return;
+            hoverLink = g.id;
+            if (links.lastElementChild !== g)
+                links.append(g);
+            markLinks(); // premier plan, étiquette visible
+        });
+        hit.addEventListener("pointerleave", () => { if (hoverLink === g.id) {
+            hoverLink = null;
+            markLinks();
+        } });
+        hit.addEventListener("click", (ev) => {
+            const me = ev;
+            if (lastPointer === "touch") {
+                // Tactile : un tap affiche l'étiquette quelques secondes (un second tap la masque).
+                tapLink = tapLink === g.id ? null : g.id;
+                if (tapTimer)
+                    clearTimeout(tapTimer);
+                if (tapLink) {
+                    if (links.lastElementChild !== g)
+                        links.append(g);
+                    tapTimer = setTimeout(() => { tapLink = null; markLinks(); }, 4000);
+                }
+                markLinks();
+                return;
+            }
+            // Souris : le clic sur le trait est transmis à la carte en dessous (la flèche ne bloque pas la sélection).
+            const under = document.elementsFromPoint(me.clientX, me.clientY).find((n) => !links.contains(n));
+            under?.closest(".mos-desk, button")?.click();
+        });
+    }
     function drawLinks(list = edges()) {
         if (signal.aborted)
             return;
@@ -880,24 +926,30 @@ function mountOpenPlan(container, host, signal, initiallyPresented) {
                 const lb = sv("g", { class: "mos-lb" });
                 lb.append(sv("rect", { rx: "6", ry: "6", height: "15" }), sv("text", { "text-anchor": "middle", dy: "10.5" }));
                 g.append(lb);
+                // Zone de survol par-dessus le trait, avec l'infobulle native de la flèche.
+                const hit = sv("path", { class: "mos-hit" });
+                hit.append(sv("title"));
+                g.append(hit);
+                wireHit(g, hit);
                 links.append(g);
             }
             const active = e.on || e.isNew;
-            g.setAttribute("class", `mos-lk ${cross ? "mos-x" : "mos-s"} ${active ? "mos-on" : "mos-off"}${e.isNew ? " mos-new" : ""}${state.sel === e.from || state.sel === e.to ? " mos-hl" : ""}`);
+            g.setAttribute("class", `mos-lk ${cross ? "mos-x" : "mos-s"} ${active ? "mos-on" : "mos-off"}${e.isNew ? " mos-new" : ""}${state.sel === e.from || state.sel === e.to ? " mos-hl" : ""}`
+                + (hoverLink === id ? " mos-hover" : "") + (tapLink === id ? " mos-tap" : ""));
             const p = g.querySelector("path.mos-ln");
             p.setAttribute("d", d);
             p.setAttribute("marker-end", `url(#${uid}-ah-${cross ? "x" : "s"})`);
             const pk = g.querySelector("circle.mos-pk");
             if (pk)
                 pk.style.display = active && state.presented ? "" : "none";
+            const hit = g.querySelector("path.mos-hit");
+            hit.setAttribute("d", d);
             const lb = g.querySelector(".mos-lb");
             const tx = lb.querySelector("text");
-            let t = cross ? `${e.fa} → ${e.ta}` : e.on ? "sous-agent" : "";
-            if (e.isNew)
-                t = cross ? `${e.fa} invoque ${e.ta}` : "nouveau sous-agent";
+            const t = linkLabel(e);
             tx.textContent = t;
-            lb.style.display = t ? "" : "none";
-            const w = Math.max(30, t.length * 6.3 + 12);
+            hit.querySelector("title").textContent = t;
+            const w = labelWidth(t);
             const rect = lb.querySelector("rect");
             rect.setAttribute("width", String(w));
             rect.setAttribute("x", String(-w / 2));
