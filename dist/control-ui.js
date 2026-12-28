@@ -59,16 +59,17 @@ function sv(tag, attrs = {}) {
     return e;
 }
 /**
- * Main levée (état « user ») : la main droite quitte le flanc et monte au-dessus de la tête (bras le long du
- * visage, main de 2 × 2 en haut à droite). Fonctionne pour la personne et le robot (même gabarit 12 × 12).
+ * Main levée (état « user ») : la main gauche (côté libre de la carte, l'écran est à droite) quitte le flanc
+ * et monte au-dessus de l'épaule : bras le long de la tête, main de 2 × 2 en haut à gauche.
+ * Même gabarit 12 × 12 pour la personne et le robot.
  */
 function raiseHand(rows, kind) {
     const skin = kind === "r" ? "G" : "S", sleeve = kind === "r" ? "G" : "B";
     const g = rows.map((r) => r.split(""));
-    g[8][10] = "."; // la main ne pend plus le long du corps
+    g[8][1] = "."; // la main ne pend plus le long du corps
     for (let y = 2; y <= 7; y++)
-        g[y][11] = sleeve; // bras levé, le long de la tête
-    for (const [y, x] of [[0, 10], [0, 11], [1, 10], [1, 11]])
+        g[y][0] = sleeve; // bras levé, le long de la tête
+    for (const [y, x] of [[0, 0], [0, 1], [1, 0], [1, 1]])
         g[y][x] = skin; // main ouverte
     return g.map((r) => r.join(""));
 }

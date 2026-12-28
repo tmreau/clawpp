@@ -331,20 +331,27 @@ export function avatarRows(look, view, pose) {
     return [...head, NECK, ...(view === "f" ? TORSO_F : TORSO_B), ...LEGS[pose]];
 }
 /**
- * Main levée (état « user ») : le bras droit quitte le flanc, remonte le long de la tête et la main s'ouvre
- * au-dessus. Deux images (frame 0 / 1) : la main penche d'un pixel, pour un léger signe animé en CSS.
- * Gabarit : tête (n lignes), cou, torse (7 lignes, bras en colonnes 1 et 11), jambes.
+ * Main levée (état « user ») : le bras droit quitte le flanc, remonte le long de la tête (2 px de large) et la
+ * main ouverte dépasse au-dessus de la tête (3 lignes ajoutées en haut ; le sprite est ancré par le bas).
+ * Deux images (frame 0 / 1) : la main penche d'un pixel, pour un signe de la main animé en CSS.
+ * Gabarit : tête (n lignes), cou, torse (7 lignes, bras en colonnes 1 et 11), jambes ; largeur 13.
  */
+export const RAISE_EXTRA_ROWS = 3;
 export function raiseArm(rows, legs, frame) {
-    const g = rows.map((r) => r.padEnd(13, ".").split(""));
+    const g = [...Array.from({ length: RAISE_EXTRA_ROWS }, () => "............."), ...rows].map((r) => r.padEnd(13, ".").split(""));
     const torso = g.length - legs - 7; // première ligne du torse
     for (let y = torso + 2; y < torso + 7; y++)
         g[y][11] = "."; // plus de bras pendant à droite
     g[torso][11] = "A";
     g[torso + 1][11] = "A"; // épaule
-    for (let y = 4; y < torso; y++)
-        g[y][12] = "A"; // bras levé, le long de la tête et du cou
-    const hand = frame === 0 ? [[1, 11], [1, 12], [2, 11], [2, 12], [3, 12]] : [[1, 12], [2, 11], [2, 12], [3, 11], [3, 12], [0, 12]];
+    for (let y = 4; y < torso; y++) {
+        g[y][11] = "A";
+        g[y][12] = "A";
+    } // bras levé, le long de la tête et du cou
+    // Main ouverte au-dessus de la tête (paume + pouce), qui penche d'un pixel d'une image à l'autre.
+    const hand = frame === 0
+        ? [[0, 11], [0, 12], [1, 11], [1, 12], [2, 11], [2, 12], [3, 11], [3, 12], [2, 10]]
+        : [[0, 12], [1, 11], [1, 12], [2, 11], [2, 12], [3, 11], [3, 12], [1, 10]];
     for (const [y, x] of hand)
         g[y][x] = "h";
     return g.map((r) => r.join(""));
