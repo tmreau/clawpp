@@ -844,6 +844,19 @@ function mountOpenPlan(container, host, signal, initiallyPresented) {
         g.classList.toggle("mos-hover", g.id === hoverLink);
         g.classList.toggle("mos-tap", g.id === tapLink);
     });
+    // Filet de sécurité : pointerleave peut manquer (flèche redessinée ou remontée au premier plan sous le curseur).
+    // Tout mouvement du pointeur hors de la flèche survolée efface son étiquette.
+    const onPointerMove = (ev) => {
+        if (!hoverLink)
+            return;
+        const t = ev.target;
+        if (!t?.closest?.(`#${hoverLink}`)) {
+            hoverLink = null;
+            markLinks();
+        }
+    };
+    document.addEventListener("pointermove", onPointerMove, { passive: true });
+    signal.addEventListener("abort", () => document.removeEventListener("pointermove", onPointerMove), { once: true });
     /** Zone de survol : tracé transparent épais, qui ne capte le pointeur que sur le trait (pointer-events: stroke). */
     function wireHit(g, hit) {
         hit.addEventListener("pointerdown", (ev) => { lastPointer = ev.pointerType || "mouse"; });
@@ -955,8 +968,22 @@ function mountOpenPlan(container, host, signal, initiallyPresented) {
             rect.setAttribute("x", String(-w / 2));
             lb.setAttribute("transform", `translate(${mx.toFixed(1)},${(my - 7.5).toFixed(1)})`);
         }
-        links.querySelectorAll("g.mos-lk").forEach((g) => { if (!want.has(g.id))
-            g.remove(); });
+        links.querySelectorAll("g.mos-lk").forEach((g) => {
+            if (want.has(g.id))
+                return;
+            // Flèche retirée sous le curseur : aucun pointerleave ne viendra, on oublie son survol (sinon l'étiquette
+            // réapparaîtrait seule si la flèche est redessinée).
+            if (g.id === hoverLink)
+                hoverLink = null;
+            if (g.id === tapLink)
+                tapLink = null;
+            g.remove();
+        });
+        // Survol mémorisé mais plus réel (flèche déplacée ou redessinée sous un curseur parti) : on le retire.
+        if (hoverLink && !links.querySelector(`#${hoverLink} path.mos-hit`)?.matches(":hover")) {
+            hoverLink = null;
+            markLinks();
+        }
     }
     function poleLabel(s) {
         const p = layout.poleOfSession(s);
