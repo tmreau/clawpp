@@ -104,9 +104,9 @@
   },
   "controlUi": {
     "navigationIcon": "assets/navigation-icon.svg",
-    "entry": "dist/control-ui/569d3d45908c14cee3d67041c873211f96108abc3779545790aaab5e6aa122c3/index.js",
+    "entry": "dist/control-ui/f60d7f13ae4ad36a9534da595d4f60afc995b951e2bbde98c9d197a96b30aea5/index.js",
     "styles": [
-      "dist/control-ui/569d3d45908c14cee3d67041c873211f96108abc3779545790aaab5e6aa122c3/index.css"
+      "dist/control-ui/f60d7f13ae4ad36a9534da595d4f60afc995b951e2bbde98c9d197a96b30aea5/index.css"
     ]
   },
   "contracts": {
