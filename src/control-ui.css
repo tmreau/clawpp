@@ -1,4 +1,4 @@
-.mos-page{--mos-wk:var(--ok);--mos-wt:var(--warn);--mos-bk:var(--danger);font-family:var(--font-body,inherit);color:var(--text);padding:16px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
+.mos-page{--mos-wk:var(--ok);--mos-wt:var(--warn);--mos-bk:var(--danger);--mos-aw:var(--info,#5b8def);font-family:var(--font-body,inherit);color:var(--text);padding:16px;display:flex;flex-direction:column;gap:12px;box-sizing:border-box}
 .mos-page h1{font-size:1.35em;line-height:1.2;margin:0;color:var(--text-strong,var(--text));letter-spacing:-.01em}
 /* Titre de page : même hauteur que le bloc des filtres (intitulé + barre segmentée ≈ 46 px) ; la pastille « En direct » garde sa taille. */
 .mos-page .mos-title h1{font-size:clamp(28px,4vw,44px);line-height:1.05;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
@@ -40,6 +40,12 @@
 .mos-page .mos-st-block .mos-mon{background:color-mix(in srgb,var(--mos-bk) 55%,var(--surface,var(--card)));box-shadow:0 0 6px var(--mos-bk)}
 .mos-page .mos-st-block .mos-tag{color:var(--mos-bk);border-color:var(--mos-bk)}
 .mos-page .mos-st-idle svg.mos-ch{opacity:.55}
+.mos-page .mos-st-await .mos-mon{background:color-mix(in srgb,var(--mos-aw) 45%,var(--surface,var(--card)));box-shadow:0 0 6px var(--mos-aw)}
+.mos-page .mos-st-await .mos-tag{color:var(--mos-aw);border-color:var(--mos-aw);border-style:dashed}
+.mos-page .mos-hg{position:absolute;left:4px;bottom:14px;font-size:11px;line-height:1;animation:mos-hg 2.4s ease-in-out infinite}
+@keyframes mos-hg{0%,40%{transform:rotate(0)}50%,90%{transform:rotate(180deg)}100%{transform:rotate(360deg)}}
+.mos-page .mos-h-ch.mos-h-await .mos-h-bub{animation:mos-h-bob 2.4s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.mos-page .mos-hg{animation:none}}
 .mos-page .mos-st-work svg.mos-ch{animation:mos-type .5s steps(2) infinite}
 .mos-page .mos-bub{position:absolute;bottom:100%;left:50%;transform:translateX(-50%);margin-bottom:-6px;max-width:150px;width:max-content;font-size:10px;line-height:1.25;
  background:var(--elevated,var(--card));border:1px solid var(--mos-wk);border-radius:6px;padding:3px 6px;color:var(--text-strong,var(--text));z-index:2;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;pointer-events:none}

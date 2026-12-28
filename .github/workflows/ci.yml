@@ -25,6 +25,10 @@ jobs:
           cache: npm
       - name: Install
         run: npm ci --ignore-scripts --include=dev
+      - name: Lint (typecheck src + tests)
+        run: npm run lint
+      - name: Test
+        run: npm test
       - name: Build
         run: npm run build
       - name: dist/ and manifest are up to date
