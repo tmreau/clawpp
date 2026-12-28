@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.4 — 2026-12-28
+
+- **Étiquettes des flèches au survol uniquement**. Dans la vue liste, les étiquettes des flèches d'invocation
+  (« whisky → dev », « sous-agent »…) ne s'affichent plus en permanence, même pour un lien nouveau ou lié à la
+  session sélectionnée : elles apparaissent au survol de la flèche (zone de survol plus large que le trait,
+  flèche mise en évidence), ou après un tap sur écran tactile. Le texte sert aussi d'infobulle native. Un clic sur
+  le trait est transmis à la carte en dessous. L'étiquette disparaît dès que le curseur quitte la flèche, y compris
+  quand la flèche est redessinée ou retirée pendant le survol.
+
 ## 0.4.3 — 2026-12-28
 
 - **Délégué : en attente de ses sous-agents** (#9). Une session qui a lancé des sous-agents et attend leur retour
