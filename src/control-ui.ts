@@ -11,7 +11,7 @@ import { mountHotel } from "./hotel.js";
 import { computeLayout, floorName, type Layout } from "./layout.js";
 import { DEFAULT_CONFIG, normalizeConfig, type OpenPlanConfig } from "./config-schema.js";
 import type { contract } from "./index.js";
-import { applyWaiting, baseState, waitSignals, withUserWait, type St, type WaitSignals } from "./session-state.js";
+import { applyWaiting, baseState, cardLabel, waitSignals, withUserWait, type St, type WaitSignals } from "./session-state.js";
 import { observerHint, questionHint, type Pending } from "./user-wait.js";
 import { createPendingWatch } from "./pending-watch.js";
 import { labelWidth, linkLabel } from "./link-label.js";
@@ -744,7 +744,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
         sc.append(el("div", "mos-mon"), el("div", "mos-tbl"));
         if (s.s === "idle") sc.append(el("span", "mos-cup", "☕"));
         if (s.s === "await") sc.append(el("span", "mos-hg", "⏳"));
-        d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", stateLabel(s) + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
+        d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", cardLabel(s.s, s.waitingOn.length, LBL[s.s]) + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
         // Étape en cours : dans la carte, sous l'état (2 lignes au plus), jamais par-dessus la plaque du pôle ou les voisins.
         if (s.s === "work" && s.head) { const b = el("div", "mos-bub"); b.append(el("span", "mos-bub-t", s.head)); d.append(b); }
         d.addEventListener("click", () => select(s.key));
@@ -795,6 +795,15 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     g.classList.toggle("mos-hover", g.id === hoverLink);
     g.classList.toggle("mos-tap", g.id === tapLink);
   });
+  // Filet de sécurité : pointerleave peut manquer (flèche redessinée ou remontée au premier plan sous le curseur).
+  // Tout mouvement du pointeur hors de la flèche survolée efface son étiquette.
+  const onPointerMove = (ev: PointerEvent) => {
+    if (!hoverLink) return;
+    const t = ev.target as Element | null;
+    if (!t?.closest?.(`#${hoverLink}`)) { hoverLink = null; markLinks(); }
+  };
+  document.addEventListener("pointermove", onPointerMove, { passive: true });
+  signal.addEventListener("abort", () => document.removeEventListener("pointermove", onPointerMove), { once: true });
   /** Zone de survol : tracé transparent épais, qui ne capte le pointeur que sur le trait (pointer-events: stroke). */
   function wireHit(g: SVGGElement, hit: SVGElement) {
     hit.addEventListener("pointerdown", (ev) => { lastPointer = (ev as PointerEvent).pointerType || "mouse"; });
@@ -888,7 +897,16 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
       rect.setAttribute("width", String(w)); rect.setAttribute("x", String(-w / 2));
       lb.setAttribute("transform", `translate(${mx.toFixed(1)},${(my - 7.5).toFixed(1)})`);
     }
-    links.querySelectorAll<SVGGElement>("g.mos-lk").forEach((g) => { if (!want.has(g.id)) g.remove(); });
+    links.querySelectorAll<SVGGElement>("g.mos-lk").forEach((g) => {
+      if (want.has(g.id)) return;
+      // Flèche retirée sous le curseur : aucun pointerleave ne viendra, on oublie son survol (sinon l'étiquette
+      // réapparaîtrait seule si la flèche est redessinée).
+      if (g.id === hoverLink) hoverLink = null;
+      if (g.id === tapLink) tapLink = null;
+      g.remove();
+    });
+    // Survol mémorisé mais plus réel (flèche déplacée ou redessinée sous un curseur parti) : on le retire.
+    if (hoverLink && !links.querySelector(`#${hoverLink} path.mos-hit`)?.matches(":hover")) { hoverLink = null; markLinks(); }
   }
 
   function poleLabel(s: Desk): string {

@@ -6,7 +6,14 @@
   (« whisky → dev », « sous-agent »…) ne s'affichent plus en permanence, même pour un lien nouveau ou lié à la
   session sélectionnée : elles apparaissent au survol de la flèche (zone de survol plus large que le trait,
   flèche mise en évidence), ou après un tap sur écran tactile. Le texte sert aussi d'infobulle native. Un clic sur
-  le trait est transmis à la carte en dessous.
+  le trait est transmis à la carte en dessous. L'étiquette disparaît dès que le curseur quitte la flèche, y compris
+  quand la flèche est redessinée ou retirée pendant le survol.
+- **Halo autour de l'agent qui lève la main** (vue hôtel). Un agent qui attend ta réponse ✋ est entouré d'un halo
+  orange doux (lueur au sol et derrière la silhouette, contour lumineux), qui pulse lentement ; fixe si le système
+  demande moins d'animations. Visible en vue d'étage entière, sur les sols clairs comme dans le pôle dev.
+- **Libellés courts sur les cartes de la vue liste** : « t'attend » et « délégué · N », qui tiennent sur une ligne.
+  La légende, les infobulles, le détail et la vue hôtel gardent les libellés complets (« attend ta réponse »,
+  « délégué · 2 sous-agents »).
 
 ## 0.4.3 — 2026-12-28
 

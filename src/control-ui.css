@@ -55,8 +55,16 @@
 .mos-page .mos-h-ch.mos-h-user .mos-h-fb{animation:mos-wave-b .9s steps(1) infinite}
 @keyframes mos-wave-a{0%{opacity:1}50%{opacity:0}}
 @keyframes mos-wave-b{0%{opacity:0}50%{opacity:1}}
+/* Halo « main levée » (vue hôtel) : lueur orange au sol et derrière la silhouette, glow autour du sprite, pulsation lente. */
+.mos-page .mos-h-halo{display:none;pointer-events:none}
+.mos-page .mos-h-ch.mos-h-user .mos-h-halo{display:inline}
+.mos-page .mos-h-halo ellipse{transform-box:fill-box;transform-origin:center;animation:mos-halo 2.6s ease-in-out infinite}
+.mos-page .mos-h-halo .mos-h-halo-aura{animation-delay:-1.3s}
+@keyframes mos-halo{0%,100%{opacity:.6;transform:scale(.92)}50%{opacity:1;transform:scale(1.08)}}
+.mos-page .mos-h-ch.mos-h-user .mos-h-body{filter:drop-shadow(0 0 1.5px #ff7a00) drop-shadow(0 0 5px rgba(255,122,0,.65))}
 .mos-page .mos-st-user svg.mos-ch{animation:mos-raise 1.4s ease-in-out infinite}
 @keyframes mos-raise{0%,60%,100%{transform:translateY(0)}75%{transform:translateY(-2px)}}
+@media (prefers-reduced-motion:reduce){.mos-page .mos-h-halo ellipse{animation:none;opacity:.85}}
 @media (prefers-reduced-motion:reduce){.mos-page .mos-h-ch.mos-h-user .mos-h-fa,.mos-page .mos-h-ch.mos-h-user .mos-h-fb,.mos-page .mos-st-user svg.mos-ch{animation:none}.mos-page .mos-h-ch.mos-h-user .mos-h-fa{opacity:1}}
 .mos-page .mos-askbox{border:1px solid #ff7a00;border-radius:8px;padding:6px 8px;margin:6px 0;display:flex;flex-direction:column;align-items:flex-start;gap:3px;font-size:12px;overflow-wrap:anywhere;background:color-mix(in srgb,#ff7a00 8%,transparent)}
 .mos-page .mos-askbox button{margin-top:4px;font-size:12px;padding:5px 9px;border-radius:6px;border:1px solid #ff7a00;background:color-mix(in srgb,#ff7a00 16%,var(--card));color:var(--text);cursor:pointer}
