@@ -23,7 +23,7 @@ take the lift, and wander off to the break room — live, right inside the Contr
 ---
 
 <p align="center">
-  <img src="docs/hotel-family-floor.png" alt="Make.org floor: in Make Dev's dev pod one session waits for its sub-agents (hourglass) while they work, a Make Product agent raises its hand, a Make Ops session is blocked" width="860">
+  <img src="docs/hotel-family-floor.png" alt="Make.org floor: in Make Dev's dev pod one session waits for its sub-agents (hourglass) while they work, a Make Product agent raises its hand inside an orange halo, a Make Ops session is blocked" width="860">
 </p>
 
 ## Contents
@@ -68,7 +68,7 @@ a Club lounge, ping-pong and foosball. Paused sessions from **every** floor come
 </td>
 <td width="50%" valign="top">
 
-<img src="docs/hotel-open-plan.png" alt="Open plan floor: the dev pod with working sessions and one waiting for its sub-agents (hourglass), a Research agent raising its hand, a queued Writer session, en attente (question mark)">
+<img src="docs/hotel-open-plan.png" alt="Open plan floor: in the dark dev pod a sub-agent raises its hand inside an orange halo while its parent waits for its sub-agents (hourglass); a Research agent raises its hand in a halo on the light floor; a queued Writer session, en attente (question mark)">
 
 **+1 — Open plan**
 Agents without a family. A central aisle runs from the lift, with **three islands on each side**.
@@ -85,13 +85,15 @@ the agent named `dev`.
 ## The list view
 
 <p align="center">
-  <img src="docs/list-view.png" alt="List view, floors +2 and +1: desk cards with the current step inside the card, a dev session marked délégué · 2 sous-agents, two agents raising their hand (attend ta réponse), en attente and bloquée sessions, and unlabelled invocation arrows" width="700">
+  <img src="docs/list-view.png" alt="List view, floors +2 and +1: desk cards with the current step inside the card, sessions marked délégué · 2 (waiting for 2 sub-agents), three agents raising their hand (t'attend), en attente and bloquée sessions, and unlabelled invocation arrows" width="700">
 </p>
 
-The same poles as the hotel, as cards. Each card shows the session's state; while it works, its
-**current step** sits inside the card, under the state, on 2 lines at most (the full text is in the
-card's tooltip and in the details). Long titles and states are truncated cleanly instead of spilling
-over the pole's name or the neighbouring cards.
+The same poles as the hotel, as cards. Each card shows the session's state in a short form that fits
+on one line — *t'attend* for a raised hand, *délégué · 2* for a session waiting for 2 sub-agents; the
+legend, the card's tooltip, the details and the hotel keep the full wording (*attend ta réponse*,
+*délégué · 2 sous-agents*). While a session works, its **current step** sits inside the card, under
+the state, on 2 lines at most (the full text is in the card's tooltip and in the details). Long titles
+are truncated cleanly instead of spilling over the pole's name or the neighbouring cards.
 
 **Invocation arrows** link a session to the sessions it spawned. Their colour tells the kind (accent
 between agents, green within a pole); an arrow is thicker and its label (*whisky → dev*, *sous-agent*,
@@ -123,7 +125,9 @@ A running, queued (*en attente*) or failed turn always wins over waiting.
 **Raising a hand** (*attend ta réponse*, ✋). A session with a pending `ask_user` question or a pending
 exec / plugin approval stays at its desk and **raises its hand**, ahead of every other state (during an
 `ask_user` the turn is still running). In the hotel view the character really lifts its right arm above
-its head and waves; in the list view the desk's avatar raises its hand, with an orange outline. The
+its head and waves, inside a soft, slowly pulsing **orange halo** that you can spot from the whole-floor
+view (steady when the system asks for reduced motion); in the list view the desk's avatar raises its
+hand, with an orange outline, and the card reads *t'attend*. The
 tooltip and the session details say what it asks: the beginning of the question, or the kind of approval
 (the program name for exec, the request title for plugins; never the full command). **Répondre dans la
 session** in the details opens the session, where you answer as usual. A sub-agent raising its hand
