@@ -11,6 +11,7 @@ import { mountHotel } from "./hotel.js";
 import { computeLayout, floorName, type Layout } from "./layout.js";
 import { DEFAULT_CONFIG, normalizeConfig, type OpenPlanConfig } from "./config-schema.js";
 import type { contract } from "./index.js";
+import { applyWaiting, baseState, waitSignals, type St, type WaitSignals } from "./session-state.js";
 
 const PLUGIN_ID = "clawpp";
 const PAGE_ID = "open-plan";
@@ -22,7 +23,6 @@ const RECENT_MS = 15 * 60_000;
 const FRESH_MS = 6_000;
 const SESSION_LIMIT = 100;
 
-type St = "work" | "wait" | "block" | "idle";
 type Role = "main" | "sub" | "cron";
 type LinkMode = "live" | "recent" | "all" | "none";
 type Period = "24h" | "7d" | "all";
@@ -46,13 +46,23 @@ type Desk = {
   dev: boolean;
   /** Dossier de travail (rattache un travail de développement à une famille d'agents). */
   cwd: string | null;
+  /** Indices d'attente de sous-agents (voir session-state.ts). */
+  sig: WaitSignals;
+  /** État « await » : enfants encore en cours qui retiennent la session à son pôle. */
+  waitingOn: string[];
 };
 type AgentInfo = { id: string; name: string; emoji: string };
 /** fa/ta : agents (libellés) ; fr/tr : pôles affichés (ancrage des flèches). */
 type Edge = { id: string; from: string; to: string; fa: string; ta: string; fr: string; tr: string; on: boolean; isNew: boolean };
 
-const LBL: Record<St, string> = { work: "au travail", wait: "en attente", block: "bloquée", idle: "en pause" };
-const ORD: Record<St, number> = { work: 0, wait: 1, block: 2, idle: 3 };
+const LBL: Record<St, string> = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", idle: "en pause" };
+const ORD: Record<St, number> = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
+/** Tâches actives : la session reste à son pôle et ses liens d'invocation restent « en direct ». */
+const ACTIVE: ReadonlySet<St> = new Set<St>(["work", "wait", "await"]);
+const plural = (n: number, w: string) => `${n} ${w}${n > 1 ? "s" : ""}`;
+/** Libellé détaillé : « en attente · 2 sous-agents ». */
+const stateLabel = (s: { s: St; waitingOn: readonly string[] }) =>
+  LBL[s.s] + (s.s === "await" && s.waitingOn.length ? ` · ${plural(s.waitingOn.length, "sous-agent")}` : "");
 const RL: Record<Role, string> = { main: "session", sub: "sous-agent", cron: "automation" };
 
 const SPR: Record<"p" | "r", string[]> = {
@@ -127,11 +137,8 @@ function norm(row: ControlUiSession): Desk {
   const actor = (row.owner?.actor ?? {}) as { label?: string; type?: string };
   const role: Role = k.includes(":cron:") || row.createdVia === "cron" ? "cron" : (k.includes(":subagent:") || (row.spawnDepth ?? 0) > 0) ? "sub" : "main";
   const st = row.status ?? null;
-  let s: St;
-  if (row.hasActiveRun === true || st === "running") s = "work";
-  else if (st === "queued" || (st as string) === "pending" || (st as string) === "waiting") s = "wait";
-  else if (st === "killed" || st === "failed" || st === "timeout" || st === "interrupted" || (st as string) === "error" || x.abortedLastRun === true) s = "block";
-  else s = "idle";
+  // L'attente de sous-agents (« await ») est résolue ensuite sur l'ensemble des sessions (applyWaiting).
+  const s: St = baseState(x);
   const rest = k.split(":").slice(2);
   const fallbackTitle = rest.join(":") === "main" ? "Session principale" : rest[0] ?? k;
   return {
@@ -150,6 +157,8 @@ function norm(row: ControlUiSession): Desk {
     cost: row.estimatedCostUsd,
     dev: looksLikeDev(row, k, role),
     cwd: str(x.spawnedCwd) ?? str(x.execCwd) ?? str(x.workspaceDir) ?? null,
+    sig: waitSignals(x),
+    waitingOn: [],
   };
 }
 
@@ -289,7 +298,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   const group = (title: string, ...items: HTMLElement[]) => { const g = el("div", "mos-legend-g"); g.append(el("b", null, title), ...items); return g; };
   legendBox.append(legendBody, legendSum);
   legendBody.append(
-    group("États", dot("var(--ok)", "au travail"), dot("var(--warn)", "en attente"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")),
+    group("États", dot("var(--ok)", "au travail"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "en file"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")),
     group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")),
     group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")),
   );
@@ -416,6 +425,8 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
 
   const ingest = (rows: readonly ControlUiSession[]) => {
     state.sessions = rows.filter((r) => !r.archived && !r.isDock).map(norm);
+    // Sessions qui attendent leurs sous-agents : restent à leur pôle (état « await »), en cascade.
+    applyWaiting(state.sessions, Date.now());
     // Les sessions lancées par une session dev sont aussi dev (sous-agents d'un make-feature, etc.).
     const devKeys = new Set(state.sessions.filter((d) => d.dev).map((d) => d.key));
     for (let changed = true; changed;) {
@@ -519,7 +530,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     const now = Date.now();
     const win = PERIOD_MS[state.period];
     const dockKey = host.dock?.openSessionKey ?? null;
-    return state.sessions.filter((s) => s.s === "work" || s.s === "wait" || s.s === "block"
+    return state.sessions.filter((s) => ACTIVE.has(s.s) || s.s === "block"
       || s.key === state.sel || s.key === dockKey || (fresh.get(s.key) ?? 0) > now || now - s.upd <= win);
   }
 
@@ -529,7 +540,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     if (state.mode === "none") return out;
     for (const c of vis) {
       if (!c.by) continue;
-      const on = c.s === "work" || c.s === "wait";
+      const on = ACTIVE.has(c.s);
       const isNew = (fresh.get(c.key) ?? 0) > now;
       if (!on && !isNew) {
         if (state.mode === "live") continue;
@@ -658,14 +669,17 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
         const d = el("button", `mos-desk mos-st-${s.s}` + (state.sel === s.key ? " mos-sel" : "") + (rl.caller ? " mos-caller" : "") + (rl.callee ? " mos-callee" : "")
           + ((fresh.get(s.key) ?? 0) > now ? " mos-ping" : "") + (dockKey === s.key ? " mos-docked" : ""));
         d.type = "button"; d.dataset.key = s.key;
-        d.setAttribute("aria-label", `${s.title} — ${LBL[s.s]} (${RL[s.role]})`);
-        d.title = `${s.title}\n${LBL[s.s]} · ${RL[s.role]}${s.owner ? " · " + s.owner : ""}${s.by ? "\nInvoquée par " + shortK(s.by) : ""}\nMis à jour ${ago(s.upd)}`;
+        d.setAttribute("aria-label", `${s.title} — ${stateLabel(s)} (${RL[s.role]})`);
+        d.title = `${s.title}\n${stateLabel(s)} · ${RL[s.role]}${s.owner ? " · " + s.owner : ""}${s.by ? "\nInvoquée par " + shortK(s.by) : ""}`
+          + (s.s === "await" ? `\nAttend ${s.waitingOn.length ? s.waitingOn.slice(0, 4).map(shortK).join(", ") + (s.waitingOn.length > 4 ? "…" : "") : "ses sous-agents"}` : "")
+          + `\nMis à jour ${ago(s.upd)}`;
         if (s.s === "work" && s.head) d.append(el("div", "mos-bub", s.head));
         const sc = el("div", "mos-scene");
         sc.append(sprite(s.role === "cron" ? "r" : "p", s.role === "main" ? (s.owner ?? s.key) : s.key, s.role === "sub"));
         sc.append(el("div", "mos-mon"), el("div", "mos-tbl"));
         if (s.s === "idle") sc.append(el("span", "mos-cup", "☕"));
-        d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", LBL[s.s] + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
+        if (s.s === "await") sc.append(el("span", "mos-hg", "⏳"));
+        d.append(sc, el("div", "mos-plate", s.title), el("span", "mos-tag", stateLabel(s) + (isDevRoom(r.a.id) && s.agentId !== r.a.id ? ` · ${s.agentId}` : "")));
         d.addEventListener("click", () => select(s.key));
         desks.append(d);
       }
@@ -812,7 +826,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
       ["Agent", s.agentId],
       ["Pôle", poleLabel(s)],
       ["Rôle", RL[s.role]],
-      ["État", LBL[s.s] + (s.raw ? ` (${s.raw})` : "")],
+      ["État", stateLabel(s) + (s.raw ? ` (${s.raw})` : "")],
       ["Pilote", s.owner ? s.owner + (s.ownerType === "agent" ? " (agent)" : "") : "—"],
       ["Activité", ago(s.upd)],
       ["Tokens", s.tok != null ? Number(s.tok).toLocaleString("fr-FR") : "—"],
@@ -823,7 +837,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
     if (s.head) aside.append(el("div", "mos-hlbox", s.head));
 
     const kids = state.sessions.filter((x) => x.by === s.key);
-    if (s.by || kids.length) {
+    if (s.by || kids.length || s.s === "await") {
       const rd = el("dl");
       const relBtn = (k: string, txt: string) => { const b = el("button", "mos-rel", txt); b.type = "button"; b.addEventListener("click", () => select(k)); return b; };
       if (s.by) {
@@ -832,10 +846,19 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
         dd.append(byKey(s.by) ? relBtn(s.by, shortK(s.by)) : document.createTextNode(shortK(s.by)));
         rd.append(dd);
       }
+      if (s.s === "await") {
+        // Enfants qui retiennent la session à son pôle ; sans enfant visible, la Gateway signale seule l'attente.
+        rd.append(el("dt", null, "Attend"));
+        const dw = el("dd");
+        if (!s.waitingOn.length) dw.append(document.createTextNode("ses sous-agents (hors de la liste affichée)"));
+        s.waitingOn.slice(0, 8).forEach((k, i) => { if (i) dw.append(el("br")); dw.append(relBtn(k, `⏳ ${shortK(k)} (${stateLabel(byKey(k)!)})`)); });
+        if (s.waitingOn.length > 8) dw.append(el("br"), document.createTextNode(`+${s.waitingOn.length - 8} autres`));
+        rd.append(dw);
+      }
       if (kids.length) {
         rd.append(el("dt", null, "A invoqué"));
         const dk = el("dd");
-        kids.slice(0, 8).forEach((k, i) => { if (i) dk.append(el("br")); dk.append(relBtn(k.key, `${k.agentId} · ${k.title} (${LBL[k.s]})`)); });
+        kids.slice(0, 8).forEach((k, i) => { if (i) dk.append(el("br")); dk.append(relBtn(k.key, `${k.agentId} · ${k.title} (${stateLabel(k)})`)); });
         if (kids.length > 8) dk.append(el("br"), document.createTextNode(`+${kids.length - 8} autres`));
         rd.append(dk);
       }

@@ -1,0 +1,102 @@
+// États des sessions (pur, sans DOM ni import) : partagé par la page et par les tests (test/*.test.ts).
+//
+// - work  : un tour tourne (hasActiveRun / status running) ;
+// - wait  : tour en file (status queued) ;
+// - block : dernier tour en échec, tué, expiré ou interrompu ;
+// - await : aucun tour ne tourne, mais la session attend ses sous-agents (sessions_spawn puis
+//           sessions_yield / agents_wait / événement de complétion) : elle reste à son pôle ;
+// - idle  : rien en cours, la session part en détente.
+//
+// Seule une session « idle » peut passer en « await » : un tour qui tourne, en file ou en échec garde son état.
+/**
+ * Au-delà de ce délai sans activité, un indice « faible » d'attente (yieldWaitReasons ou pause sans
+ * confirmation de la Gateway) n'est plus cru : la session repart en détente. Garde-fou d'affichage
+ * contre un champ resté collé ; les indices « forts » (hasActiveSubagentRun, enfant qui tourne) n'expirent pas.
+ */
+export const AWAIT_STALE_MS = 6 * 3_600_000;
+const ERR = new Set(["killed", "failed", "timeout", "interrupted", "error"]);
+/** État de base, sans l'attente de sous-agents (comportement historique de clawpp). */
+export function baseState(row) {
+    const st = row.status;
+    if (row.hasActiveRun === true || st === "running")
+        return "work";
+    if (st === "queued" || st === "pending" || st === "waiting")
+        return "wait";
+    if ((typeof st === "string" && ERR.has(st)) || row.abortedLastRun === true)
+        return "block";
+    return "idle";
+}
+/**
+ * Run réellement en cours, avec la sémantique de la Control UI : un statut terminal l'emporte,
+ * puis hasActiveRun s'il est connu, puis le statut. Un statut « running » resté collé alors que
+ * hasActiveRun vaut false ne compte pas : il ne doit pas retenir le parent en attente.
+ */
+export function isLiveRun(row) {
+    const st = row.status;
+    if (typeof st === "string" && st !== "queued" && st !== "running")
+        return false;
+    if (typeof row.hasActiveRun === "boolean")
+        return row.hasActiveRun;
+    return st === "queued" || st === "running";
+}
+export function waitSignals(row) {
+    const reasons = Array.isArray(row.yieldWaitReasons) ? row.yieldWaitReasons : [];
+    const kids = Array.isArray(row.childSessions) ? row.childSessions.filter((k) => typeof k === "string" && !!k) : [];
+    return {
+        hasSub: typeof row.hasActiveSubagentRun === "boolean" ? row.hasActiveSubagentRun : undefined,
+        yieldChildren: reasons.includes("children"),
+        paused: row.subagentRunState === "paused",
+        live: isLiveRun(row),
+        childKeys: kids,
+    };
+}
+/**
+ * Passe en « await » les sessions inactives qui attendent au moins un sous-agent, y compris en
+ * cascade (un enfant qui attend lui-même ses enfants est en attente, et son parent aussi).
+ *
+ * Indices, du plus fort au plus faible :
+ * 1. hasActiveSubagentRun === true (Gateway, calculé sur tous les descendants) → attente ;
+ * 2. un enfant visible (spawnedBy ou childSessions) dont le run tourne vraiment, ou qui attend lui-même ;
+ * 3. yieldWaitReasons contient « children » (sauf si la Gateway dit explicitement qu'aucun descendant
+ *    n'est actif) ou run sous-agent en pause — seulement si la session a bougé depuis moins de AWAIT_STALE_MS.
+ *
+ * Quand tous les enfants ont fini (succès, erreur, annulation, timeout), plus aucun indice ne tient :
+ * la session retrouve son état de base (détente si aucun tour ne repart, travail sinon).
+ */
+export function applyWaiting(nodes, now) {
+    const byKey = new Map(nodes.map((n) => [n.key, n]));
+    const kids = new Map();
+    const link = (parent, child) => {
+        if (parent === child || !byKey.has(child))
+            return;
+        let set = kids.get(parent);
+        if (!set)
+            kids.set(parent, set = new Set());
+        set.add(child);
+    };
+    for (const n of nodes) {
+        if (n.by)
+            link(n.by, n.key);
+        for (const c of n.sig.childKeys)
+            link(n.key, c);
+    }
+    const holding = (c) => c.sig.live || c.s === "await";
+    const activeKids = (n) => [...(kids.get(n.key) ?? [])].map((k) => byKey.get(k)).filter(holding).map((c) => c.key);
+    // Point fixe : idle → await est monotone, donc la boucle termine même avec des liens cycliques.
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const n of nodes) {
+            if (n.s !== "idle")
+                continue;
+            const fresh = now - n.upd < AWAIT_STALE_MS;
+            const strong = n.sig.hasSub === true || activeKids(n).length > 0;
+            const weak = fresh && ((n.sig.yieldChildren && n.sig.hasSub !== false) || n.sig.paused);
+            if (strong || weak) {
+                n.s = "await";
+                changed = true;
+            }
+        }
+    }
+    for (const n of nodes)
+        n.waitingOn = n.s === "await" ? activeKids(n) : [];
+}
