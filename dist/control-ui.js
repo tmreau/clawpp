@@ -15,7 +15,7 @@ const RECENT_MS = 15 * 60_000;
 const FRESH_MS = 6_000;
 const SESSION_LIMIT = 100;
 const PERIOD_MS = { "24h": 86_400_000, "7d": 7 * 86_400_000, all: Infinity };
-const LBL = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", idle: "en pause" };
+const LBL = { work: "au travail", wait: "pas encore démarré", block: "bloquée", await: "en attente", idle: "en pause" };
 const ORD = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
 /** Tâches actives : la session reste à son pôle et ses liens d'invocation restent « en direct ». */
 const ACTIVE = new Set(["work", "wait", "await"]);
@@ -270,7 +270,7 @@ function mountOpenPlan(container, host, signal, initiallyPresented) {
     legendSum.setAttribute("aria-controls", legendBody.id);
     const group = (title, ...items) => { const g = el("div", "mos-legend-g"); g.append(el("b", null, title), ...items); return g; };
     legendBox.append(legendBody, legendSum);
-    legendBody.append(group("États", dot("var(--ok)", "au travail"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "en file"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")), group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")), group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")));
+    legendBody.append(group("États", dot("var(--ok)", "au travail"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "pas encore démarré"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")), group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")), group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")));
     const LEGEND_KEY = `${PLUGIN_ID}:legend-open`;
     const setLegend = (open) => {
         legendBody.hidden = !open;

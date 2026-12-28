@@ -55,7 +55,7 @@ type AgentInfo = { id: string; name: string; emoji: string };
 /** fa/ta : agents (libellés) ; fr/tr : pôles affichés (ancrage des flèches). */
 type Edge = { id: string; from: string; to: string; fa: string; ta: string; fr: string; tr: string; on: boolean; isNew: boolean };
 
-const LBL: Record<St, string> = { work: "au travail", wait: "en file", block: "bloquée", await: "en attente", idle: "en pause" };
+const LBL: Record<St, string> = { work: "au travail", wait: "pas encore démarré", block: "bloquée", await: "en attente", idle: "en pause" };
 const ORD: Record<St, number> = { work: 0, await: 1, wait: 2, block: 3, idle: 4 };
 /** Tâches actives : la session reste à son pôle et ses liens d'invocation restent « en direct ». */
 const ACTIVE: ReadonlySet<St> = new Set<St>(["work", "wait", "await"]);
@@ -298,7 +298,7 @@ function mountOpenPlan(container: HTMLElement, host: ControlUiHost, signal: Abor
   const group = (title: string, ...items: HTMLElement[]) => { const g = el("div", "mos-legend-g"); g.append(el("b", null, title), ...items); return g; };
   legendBox.append(legendBody, legendSum);
   legendBody.append(
-    group("États", dot("var(--ok)", "au travail"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "en file"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")),
+    group("États", dot("var(--ok)", "au travail"), dot("var(--info, #5b8def)", "en attente d'un sous-agent ⏳"), dot("var(--warn)", "pas encore démarré"), dot("var(--danger)", "bloquée / interrompue"), dot("var(--muted)", "en pause")),
     group("Personnages", el("span", null, "🧑 session"), el("span", null, "🧒 sous-agent"), el("span", null, "🤖 automation")),
     group("Liens", lineLegend("var(--accent)", "entre agents"), lineLegend("var(--ok)", "dans le même pôle")),
   );

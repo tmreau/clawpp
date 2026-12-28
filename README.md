@@ -78,9 +78,10 @@ the agent named `dev`.
 **+2, +3… — one floor per family**, in config order, each with its own dev pod held by
 `<prefix>dev` (e.g. `make-dev`). A group with more agents than poles spills over to the next floor.
 
-**Character states.** Working · waiting · queued · blocked · paused. Working, waiting, queued and
-blocked sessions sit at their pole's desks, with a speech bubble and a lit screen. Paused ones head to
-the break room.
+**Character states.** *Au travail* (working) · *en attente* (waiting for sub-agents) · *pas encore
+démarré* (turn queued, not started yet) · *bloquée* (blocked) · *en pause* (paused). Working, waiting,
+not-started and blocked sessions sit at their pole's desks, with a speech bubble and a lit screen.
+Paused ones head to the break room.
 
 **Waiting for sub-agents** (*en attente*, ⏳). A session whose turn has ended but that still waits for
 the sub-agents it spawned (`sessions_spawn` then `sessions_yield`, `agents_wait` or a completion event)
@@ -95,7 +96,7 @@ otherwise the break room. How it is detected, strongest signal first:
 3. `yieldWaitReasons: ["children"]` or `subagentRunState: "paused"` — trusted only if the session was
    active in the last 6 hours, and `yieldWaitReasons` is ignored when the Gateway says no descendant is active.
 
-A running, queued or failed turn always wins over waiting.
+A running, not-yet-started (queued) or failed turn always wins over waiting.
 Automations show up as little robots.
 
 ## Install
@@ -199,7 +200,7 @@ src/
   index.ts          server side: the read-only `layout` operation + config schema
   config-schema.ts  config JSON schema and normalisation (shared)
   layout.ts         pure layout engine: floors, poles, colours, session → pole
-  session-state.ts  pure session states: work / queued / blocked / waiting for sub-agents / paused
+  session-state.ts  pure session states: work / not started yet / blocked / waiting for sub-agents / paused
   control-ui.ts     page: list view, details, sidebar entry, selected icon
   hotel.ts          isometric hotel view: floors, lift, pathfinding, furniture
 scripts/logo.py     pixel-art logo generator → assets/logo.svg
